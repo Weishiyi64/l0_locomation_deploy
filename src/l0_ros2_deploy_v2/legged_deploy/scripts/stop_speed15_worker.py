@@ -19,6 +19,8 @@ from scipy.spatial.transform import Rotation
 
 from dynamic_stop_rknn import RK3588DynamicStop
 from inbetweener_data import rotation_matrix
+from kneeling_source import complete_source_rise, complete_source_rows
+from motion_recovery import RISES, box_stance_transfer, original_rise, pin_stance_sole
 from stop_dynamic_host import board_observation, ready_for_swing
 
 
@@ -47,18 +49,40 @@ def compose(plan, entry, standing, stationary):
 
 def request(model, standing, msg):
     if msg[0]=='plan':
-        _,entry,imu,gyro,joints,velocity,stationary,box_braking=msg
+        _,entry,imu,gyro,joints,velocity,stationary,box_braking,*context=msg
+        motion_id,frame=context if context else ('',-1)
         entry=np.asarray(entry,dtype=float)
         if entry.shape!=(3,28) or not np.isfinite(entry).all():
             raise ValueError('Invalid STOP entry')
+        low_landing=motion_id=='L0_caipanwu_A' and 140<=frame<=145
+        dance_swing=motion_id=='L0_caipanwu_A' and frame==138
+        box_late_swing=motion_id=='L0_box_1_A' and frame==511
         plan=model.predict(entry[1],imu,gyro,joints,velocity,enable_candidate=True,
-                           allow_box_braking=box_braking is True)
-        rows=compose(plan,entry,standing,bool(stationary))
+                           allow_box_braking=box_braking is True,low_landing=low_landing,
+                           dance_swing=dance_swing,box_late_swing=box_late_swing)
+        profiles=root/'enhanced/original-rises.npz'
+        rise,source=complete_source_rise(plan,entry[1],motion_id,profiles)
+        rows=None if source is None else complete_source_rows(compose(rise,entry,standing,bool(stationary)),
+                                                             source,standing)
+        if rows is None:
+            plan=original_rise(plan,entry,motion_id,frame,profiles)
+            rows=compose(plan,entry,standing,bool(stationary))
+        else:
+            plan=rise
+        if plan.path in ('original_kneel_rise','box511_stance_recovery') or (
+                motion_id=='L0_Approve_19_x2' and frame==98
+                and plan.support==0 and plan.stages is None):
+            rows=pin_stance_sole(rows,0)
+        if plan.path=='box511_stance_recovery':
+            rows=box_stance_transfer(rows)
+        kneeling_tracker=motion_id in RISES and (
+            plan.path in ('complete_source_rise','original_kneel_rise','kneel_supported_recovery')
+            or (entry[1,2]<.435 and max(entry[1,10],entry[1,16])>1.10))
         stage=-1 if plan.stages is None else int(plan.stages[0])
         return dict(rows=rows.tolist(), lower_frames=len(plan.lower)+1, boundary=stage,
                     support=-1 if plan.support is None else int(plan.support),
                     gate_speed=plan.swing_speed_limit, gate_ticks=plan.swing_ready_ticks,
-                    path=plan.path, timing_factor=plan.timing_factor)
+                    path=plan.path, timing_factor=plan.timing_factor, kneeling_tracker=bool(kneeling_tracker))
     if msg[0]=='gate':
         _,command,imu,gyro,joints,velocity,boundary,side,limit,yoga_gate,*options=msg
         if len(options)>2:

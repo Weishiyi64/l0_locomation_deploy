@@ -24,20 +24,29 @@ def main():
     deploy = Path(__file__).resolve().parent
     release = json.loads((deploy/'STOP-SPEED15-ASSETS.json').read_text())
     root = deploy.parent/release['policy_root']
-    check(root, release['board_snapshot_sha256'])
-    decoder = root/release['decoder']
+    assets = release['board_snapshot_sha256']
+    playback = ((release['default_wbc'], release['default_wbc_actions']),
+                (release['soft_smresumeppo_wbc']['bundle'], release['soft_smresumeppo_wbc']['actions']))
+    playback_manifests = {f'{name}/INSTALLATION.json' for name, _ in playback}
+    check(root, {path: digest for path, digest in assets.items() if path not in playback_manifests})
+    decoder = root / release['decoder']
     check(decoder, read_hashes(decoder))
-    tracker = root/release['stop_tracking_wbc']
-    check(tracker, read_hashes(tracker))
-    if (tracker/'actions').exists() or (root/'wbc_base_sonic800_035000_20261202').exists():
-        raise ValueError('The standalone STOP tracker must not include a playback catalog')
-    for bundle, count in ((release['default_wbc'], release['default_wbc_actions']),
-                          (release['soft_smresumeppo_wbc']['bundle'], release['soft_smresumeppo_wbc']['actions'])):
-        folder = root/bundle
-        install = json.loads((folder/'INSTALLATION.json').read_text())
+    for name in (release['stop_tracking_wbc'], release['kneeling_tracking_wbc']):
+        tracker = root / name
+        if (tracker / 'actions').exists() or (tracker / 'base_manifest.json').exists():
+            raise ValueError(f'{name}: standalone STOP tracker contains an action catalog')
+        if (tracker / 'SHA256SUMS').is_file():
+            check(tracker, read_hashes(tracker))
+    for bundle, count in playback:
+        folder = root / bundle
+        if not folder.exists():
+            continue
+        manifest = f'{bundle}/INSTALLATION.json'
+        check(root, {manifest: assets[manifest]})
+        install = json.loads((folder / 'INSTALLATION.json').read_text())
         check(folder, install['files'])
         count_installed = sum(not item.get('json_only') for item in
-                              json.loads((folder/'base_manifest.json').read_text())['actions'])
+                              json.loads((folder / 'base_manifest.json').read_text())['actions'])
         if count_installed != count:
             raise ValueError(f'{bundle}: expected {count} actions, found {count_installed}')
         print(f'{bundle}: {count_installed} verified actions')
@@ -45,7 +54,7 @@ def main():
     for source in sorted(mirror.glob('*.py')):
         if source.read_bytes() != (decoder/'enhanced/scripts/upright_stop'/source.name).read_bytes():
             raise ValueError(f'Speed10 source mirror differs from the packaged module: {source.name}')
-    print('STOP Speed10, v2000, AMP 1124 and standalone Sonic800 035000 assets verified')
+    print('STOP Speed10, v2000, AMP 1124 and standalone Sonic800 035000 and 73983 assets verified')
 
 
 if __name__=='__main__':

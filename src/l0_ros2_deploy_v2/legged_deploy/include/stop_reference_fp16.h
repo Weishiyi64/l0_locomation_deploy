@@ -22,6 +22,7 @@ public:
     int gate_ticks{3};
     std::string path{"v2000"};
     double timing_factor{1.};
+    bool kneeling_tracker{false};
   };
 
   StopReferenceFp16(const std::string& model, const std::string& profile,

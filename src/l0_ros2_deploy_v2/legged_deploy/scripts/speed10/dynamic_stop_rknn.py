@@ -9,6 +9,7 @@ from fast_stop_timing import accelerate_airborne_reference, airborne_timing_feat
 from fast_stop_timing import LEARNED_TIMING_MIN_DISTANCE_M, wide_retiming_samples, wide_timing_features
 from fast_stop_timing import recovery_timing_candidate, retime_recovery
 from inbetweener_data import leg_limits, rotation_matrix
+from motion_recovery import continue_dance_swing, fast_low_landing, landing_support
 from stop_board_inputs import BoardStopDecoder, finish_board_prediction
 from stop_dynamic_host import PhasePlayback, board_observation, dynamic_route
 from stop_dynamic_host import preserve_swing_clearance, preserve_wide_lateral_stop, ready_for_swing
@@ -181,14 +182,24 @@ class RK3588DynamicStop:
         return data
 
     def predict(self,command,imu_wxyz,gyroscope,joints,dq,*,enable_candidate=False,
-                relaxed_preparation_boundary=False,allow_box_braking=True):
-        start,old=self.base.predict(command,imu_wxyz,joints)
+                relaxed_preparation_boundary=False,allow_box_braking=True,low_landing=False,
+                dance_swing=False,box_late_swing=False):
+        landing_side=None
+        if enable_candidate and (low_landing or dance_swing):
+            try:
+                _, preliminary=board_observation(command,imu_wxyz,gyroscope,joints,dq)
+                landing_side=landing_support(preliminary)
+                if dance_swing and (landing_side!=1 or preliminary.clearance[0]>.030):
+                    landing_side=None
+            except ValueError:
+                pass
+        start,old=self.base.predict(command,imu_wxyz,joints,support_override=landing_side)
         if not enable_candidate:
             return PlannedStop(start,old,None,None,'baseline')
         # The trained model uses measured gyro and encoder-derived estimates.
         # Calibrated load/contact can be supplied separately to the playback gate.
         try:
-            board,obs=board_observation(command,imu_wxyz,gyroscope,joints,dq)
+            board,obs=board_observation(command,imu_wxyz,gyroscope,joints,dq,support_override=landing_side)
         except ValueError:
             return PlannedStop(start,old,None,None,'state_rejected')
         start,first,last,frame=board
@@ -230,7 +241,20 @@ class RK3588DynamicStop:
             if descending_to_kneel or rising_from_low or backward_box_transfer:
                 continuous=PlannedStop(start,old,None,obs.support,'continuous_recovery')
                 return replace(self._wide_plan(continuous,obs),path=continuous.path)
-        return self._stabilize_kneeling_rise(self._wide_plan(planned,obs),obs)
+        if (box_late_swing and planned.stages is None and obs.support==0
+                and .395<=start[2]<=.465 and obs.state[8]>.5
+                and 2.5<=np.linalg.norm(obs.state[3:6])<=3.5
+                and .50<=start[10]<=1.00 and 1.15<=start[16]<=1.75):
+            box_plan=self._wide_plan(planned,obs,fixed_factor=1.2)
+            if box_plan is not planned:
+                return replace(box_plan,path='box511_stance_recovery')
+        if landing_side is None:
+            timed=self._wide_plan(planned,obs)
+        elif dance_swing:
+            timed=continue_dance_swing(planned,landing_side)
+        else:
+            timed=fast_low_landing(planned,landing_side)
+        return self._stabilize_kneeling_rise(timed,obs)
 
     @staticmethod
     def _stabilize_kneeling_rise(planned, obs):
@@ -306,13 +330,15 @@ class RK3588DynamicStop:
             return PlannedStop(start,old,None,obs.support,'boundary_rejected')
         return PlannedStop(start,lower,stages,obs.support,'dynamic')
 
-    def _wide_plan(self, planned, obs):
+    def _wide_plan(self, planned, obs, *, fixed_factor=None):
         if self.wide_timing is None:
             return planned
         reference,feature=self.wide_input(planned,obs)
         if feature is None:
             return planned
         x,span=feature
+        if fixed_factor is not None:
+            return self.retime_wide_plan(planned,obs,reference,span,fixed_factor)
         factor=float(np.interp(x[2],[.16,.20,.40,.70],[1.2,1.35,2.0,2.6]))
         factor=round(factor*20)/20
         if x[1]>=LEARNED_TIMING_MIN_DISTANCE_M:

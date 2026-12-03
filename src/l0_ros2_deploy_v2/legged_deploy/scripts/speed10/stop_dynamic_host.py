@@ -31,10 +31,10 @@ class Observation:
     start: np.ndarray
 
 
-def board_observation(command, imu_wxyz, gyro, joints, joint_speed, *, support=None,
+def board_observation(command, imu_wxyz, gyro, joints, joint_speed, *, support=None, support_override=None,
                       load_bw=None, contact=None):
     """Use the same inputs in replay and on board. Gyro and absolute joints are measured."""
-    start, first, target, frame = prepare_board_inputs(command, imu_wxyz, joints)
+    start, first, target, frame = prepare_board_inputs(command, imu_wxyz, joints, support_override=support_override)
     rotation, _, selected = frame
     support = selected if support is None else support
     gyro = np.asarray(gyro, dtype=float)

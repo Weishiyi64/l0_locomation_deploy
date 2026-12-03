@@ -513,7 +513,7 @@ std::vector<float> RLWbc::makeCommandInput(const std::array<double, 4>& robot_or
 
 const RLWbc::Motion& RLWbc::actorForInference(bool commit_action) const {
 #ifdef USE_RKNN
-  if (commit_action && !stop_rows_.empty()) return *stop_actor_;
+  if (commit_action && active_stop_actor_) return *active_stop_actor_;
 #else
   (void)commit_action;
 #endif
@@ -696,7 +696,7 @@ void RLWbc::prepareCallback(const std::shared_ptr<robot_interfaces::srv::Control
       response->message = "soft STOP unavailable; active WBC motion will complete normally";
       return;
     }
-    if (!stopActorCompatible(*current_)) {
+    if (!stopActorCompatible(*current_, stop_actor_.get())) {
       response->message = "soft STOP actor ABI mismatch; active WBC motion will complete normally";
       return;
     }

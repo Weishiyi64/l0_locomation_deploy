@@ -94,7 +94,7 @@ class RLWbc : public BaseRLController {
   void publishDone(bool success, const char* reason, bool soft_stop = false);
 #ifdef USE_RKNN
   void initializeSoftStop();
-  bool stopActorCompatible(const Motion& motion) const;
+  static bool stopActorCompatible(const Motion& motion, const Motion* tracker);
   void updateSoftStop(double& elapsed, const RobotFrame& state,
                       const std::array<double,4>& orientation, int64_t stamp);
   void advanceSoftStop();
@@ -104,6 +104,8 @@ class RLWbc : public BaseRLController {
   std::shared_ptr<StopReferenceFp16> stop_decoder_;
   std::shared_ptr<StopSpeed15> stop_speed15_;
   std::unique_ptr<Motion> stop_actor_;
+  std::unique_ptr<Motion> stop_kneeling_actor_;
+  const Motion* active_stop_actor_{nullptr};
   std::future<bool> stop_gate_future_;
   SteadyClock::time_point stop_gate_started_{}, stop_gate_sampled_{};
   int64_t stop_gate_stamp_{0};

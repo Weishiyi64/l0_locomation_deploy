@@ -65,7 +65,7 @@ def sole_markers(pose, model=MODEL):
     return ankle, points, points[...,2]-radius
 
 
-def place_amp_over_support(first, nominal, *, align_heading=True):
+def place_amp_over_support(first, nominal, *, align_heading=True, support_override=None):
     """Translate the local AMP goal to preserve the estimated stance sole's XY."""
     _, markers, clearance = sole_markers(np.stack((first, nominal)))
     height = clearance[0].min(axis=-1)
@@ -74,10 +74,12 @@ def place_amp_over_support(first, nominal, *, align_heading=True):
         return nominal, None
     xy = markers[..., :2].mean(axis=2)
     offsets = xy[0] - xy[1]
-    if grounded.all() and np.linalg.norm(offsets[0]-offsets[1]) < .025:
+    if support_override is None and grounded.all() and np.linalg.norm(offsets[0]-offsets[1]) < .025:
         # Feet already have the standing separation. Keep the existing regular STOP.
         return nominal, None
-    if abs(height[0]-height[1]) > .022 or not grounded.all():
+    if support_override in (0,1) and grounded[support_override]:
+        support = support_override
+    elif abs(height[0]-height[1]) > .022 or not grounded.all():
         support = int(np.argmin(height))
     else:
         support = int(np.argmin(np.linalg.norm(offsets,axis=1)))

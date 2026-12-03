@@ -27,12 +27,12 @@ def observed_stop_start(command, imu_wxyz, joint_position):
     return pose
 
 
-def prepare_board_inputs(command, imu_wxyz, joint_position):
+def prepare_board_inputs(command, imu_wxyz, joint_position, *, support_override=None):
     start=observed_stop_start(command,imu_wxyz,joint_position)
     attitude=Rotation.from_quat(start[3:7],scalar_first=True).as_matrix()
     observed=np.r_[start[:3],attitude[:2].ravel(),start[7:19]].astype(np.float32)
     first,nominal,rotation,origin=stop_endpoints(observed)
-    last,support=place_amp_over_support(first,nominal)
+    last,support=place_amp_over_support(first,nominal,support_override=support_override)
     return start,first,last,(rotation,origin,support)
 
 
@@ -88,8 +88,8 @@ class BoardStopDecoder:
             self.close()
             raise
 
-    def predict(self,command,imu_wxyz,joint_position):
-        start,first,last,frame=prepare_board_inputs(command,imu_wxyz,joint_position)
+    def predict(self,command,imu_wxyz,joint_position,*,support_override=None):
+        start,first,last,frame=prepare_board_inputs(command,imu_wxyz,joint_position,support_override=support_override)
         def run(api,*args):
             values=api.inference(inputs=[np.ascontiguousarray(x,dtype=np.float32) for x in args],
                                  data_format=['nchw']*len(args))

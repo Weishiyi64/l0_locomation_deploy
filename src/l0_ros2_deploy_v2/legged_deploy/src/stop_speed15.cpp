@@ -139,7 +139,8 @@ std::string StopSpeed15::exchange(const std::string& request, int timeout_ms) {
 }
 
 StopReferenceFp16::Plan StopSpeed15::plan(const StopReferenceFp16::Entry& entry,
-    const Observation& observation, bool stationary, bool box_braking) {
+    const Observation& observation, bool stationary, bool box_braking,
+    const std::string& motion_id, int reference_frame) {
   std::ostringstream request;
   request << std::setprecision(10) << "[\"plan\",[";
   append(request,entry[0]); request << ',';
@@ -147,7 +148,8 @@ StopReferenceFp16::Plan StopSpeed15::plan(const StopReferenceFp16::Entry& entry,
   append(request,entry[2]); request << "],";
   appendObservation(request,observation);
   request << ',' << (stationary ? "true" : "false")
-          << ',' << (box_braking ? "true" : "false") << "]\n";
+          << ',' << (box_braking ? "true" : "false")
+          << ",\"" << motion_id << "\"," << reference_frame << "]\n";
   const auto reply = checkedReply(exchange(request.str(),kPlanReplyTimeoutMs));
   const auto rows = reply["rows"];
   const auto count = reply["lower_frames"].as<int>();
@@ -169,6 +171,7 @@ StopReferenceFp16::Plan StopSpeed15::plan(const StopReferenceFp16::Entry& entry,
   plan.gate_ticks = ticks;
   plan.path = reply["path"].as<std::string>();
   plan.timing_factor = reply["timing_factor"].as<double>();
+  plan.kneeling_tracker = reply["kneeling_tracker"].as<bool>(false);
   if (!std::isfinite(plan.timing_factor) || plan.timing_factor < 1. || plan.timing_factor > 4.2)
     throw std::runtime_error("Speed15 invalid timing factor");
   return plan;

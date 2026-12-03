@@ -22,7 +22,8 @@ class StopSpeed15 {
   StopSpeed15& operator=(const StopSpeed15&) = delete;
 
   StopReferenceFp16::Plan plan(const StopReferenceFp16::Entry& entry, const Observation& observation,
-                               bool stationary, bool box_braking);
+                               bool stationary, bool box_braking,
+                               const std::string& motion_id, int reference_frame);
   bool ready(const StopReferenceFp16::Row& command, const Observation& observation,
              const StopReferenceFp16::Row& boundary, int support, double speed_limit,
              bool yoga_gate, bool allow_unloaded_swing, bool allow_settled_mismatch);
