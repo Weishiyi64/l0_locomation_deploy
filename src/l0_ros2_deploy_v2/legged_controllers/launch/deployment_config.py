@@ -55,7 +55,8 @@ def apply_settings(arguments):
     unknown = set(settings) - {arg.name for arg in arguments}
     if unknown:
         raise ValueError(f'Unknown sim2real settings in {path}: {sorted(unknown)}')
-    return [DeclareLaunchArgument(arg.name, default_value=settings[arg.name], description=arg.description)
+    return [DeclareLaunchArgument(arg.name, default_value=settings[arg.name], description=arg.description,
+                                  choices=arg.choices)
             if arg.name in settings else arg for arg in arguments]
 
 
@@ -95,6 +96,21 @@ def deployment_assets(config):
     if config['wbc_enabled'].lower() != 'true' and not text_enabled:
         config['wbc_mode'] = 'disabled'
         return None, []
+    decoder = config.get('stop_decoder', 'speed15')
+    if decoder == 'speed15':
+        stop = robot_root / 'stop_speed15_fp16'
+        records = checked_asset(stop, 'SHA256SUMS').read_text().splitlines()
+        for record in records:
+            expected, relative = record.split('  ', 1)
+            if sha(checked_asset(stop, relative)) != expected:
+                raise ValueError('Speed15 asset hash mismatch: ' + relative)
+        source_deploy = workspace() / 'src/l0_ros2_deploy_v2/legged_deploy'
+        checked_asset(source_deploy, 'scripts/stop_speed15_worker.py')
+    elif decoder == 'v2000':
+        checked_asset(robot_root / 'stop_decoder_fp16', 'stop_decoder.rknn')
+        checked_asset(robot_root / 'stop_decoder_fp16', 'stand_reference.json')
+    else:
+        raise ValueError('Unknown STOP decoder: ' + decoder)
     name = config['wbc_lora_bundle']
     if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
         raise ValueError('Invalid WBC bundle name')
@@ -178,7 +194,8 @@ def prepare_deployment(context):
         (run / 'launch_config.json').write_text(json.dumps(config, indent=2) + '\n')
         snapshot = {'robot_type': config['robot_type'], 'amp_policy': config['subpolicy'],
                     'wbc_mode': config['wbc_mode'], 'wbc_bundle': config['wbc_lora_bundle'],
-                    'wbc_enabled': config['wbc_enabled'], 'wbc_actions': json.dumps(selected)}
+                    'wbc_enabled': config['wbc_enabled'], 'wbc_actions': json.dumps(selected),
+                    'stop_decoder': config.get('stop_decoder', 'speed15')}
         (run / 'environment.env').write_text(''.join(f'{k}={shlex.quote(v)}\n' for k, v in snapshot.items()))
         settings = workspace() / 'deploy_config/wbc-production.env'
         if settings.is_file():

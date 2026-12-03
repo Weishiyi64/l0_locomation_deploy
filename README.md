@@ -1,66 +1,64 @@
-# L0 V5 真机软 STOP · 2026-11-27
+# L0 V5 软停止工作区
 
-板端 `stop_workspace` 的已实测源码快照。运行配置使用 **Sonic800 73983 WBC**、**AMP 1124** 和 **L0 STOP Decoder v2000**。在 WBC 动作中按 LT＋方向键左，板端异步生成全身回正参考，WBC 追踪后切回 AMP。
+这份源码整理自 2026 年 12 月 3 日真机使用的 STOP 工作区。默认回正模型为 **Speed10 RKNN FP16**，STOP 参考统一由 **Sonic800 035000** 跟踪，随后交给 **AMP 1124**。Sonic800 73983 和 Soft SMresumePPO 分别负责所选策略包的原动作播放。
 
-[模型与最终训练文档](https://github.com/Weishiyi64/partymimic/blob/train/upright-interpolation/docs/upright-stop-decoder-v2000-20261127.md) · [全身 ONNX](https://github.com/Weishiyi64/partymimic/blob/train/upright-interpolation/assets/upright_stop/decoder-v2000-20261127/stop_full_reference.onnx) · [真机验证记录](handoff/20261127-stop/hardware-summary.json)
+上游版本为 `l0_v5-stop-workspace-20261127` 的 `67869ea6c9bb2270eaff349d9f744e7b72d47efa`。
 
-## 工作区和运行资产
+## 手柄与控制流程
 
-GitHub 检出根目录是 ROS 2 Humble 工作区，对应真机 `stop_workspace/l0_deploy_v2_ws`。根目录的三个入口脚本已适配此目录布局。底层运行依赖为 RK3588 / aarch64、RKNN Runtime 和机器人已有的 HPM 与设备配置。源码包含 22 个 ROS 包，包括部署、真实硬件桥及配套接口。
+1. 动作播放中按 **LT＋方向键左**，向当前动作提交软停止。规划期间由原动作的 WBC 保持控制。对部分正在快速前倾、踢腿和横向移重的起点，暂时固定未来参考帧，保留此前的动作和观测历史。
+2. Speed10 用动作当前帧及前后各一帧、IMU 姿态和角速度、21 个关节的位置和速度构造回正条件。足底运动学估计支撑、接触和骨盆速度。板端输入省略未经标定的足底载荷。
+3. 一般从 AMP 1124 标准站姿构造终点。单步回收的终点按支撑脚方向和位置对齐，因此允许骨盆水平平移。模型先经 `endpoints.rknn` 编码两端点、输出时序和运动条件，再经 `motion.rknn` 生成下肢回正参考。上身由工作进程按起点状态减速并回到站姿。
+4. 参考接入时切至独立的 **Sonic800 035000**。切换复用历史，检查关节顺序、增益、默认关节角和动作缩放兼容性。控制接口为 50 Hz，035000 actor 接收 399 维观测、240 维参考条件，输出 21 维关节动作。
+5. 规划有效且需要准备阶段时，先走制动或移重段，到抬脚边界后依据实测状态放行。普通增强门控为水平速度 **0.14 m/s**、连续 **3 个有效控制拍**。匹配的 Box 511 专项和需要门控的瑜伽路径用 **0.30 m/s**、**1 拍**。通常等待 **0.32 秒**，符合长移重或机身平稳条件时最多 **0.48 秒**。门控位于回正播放阶段。
+6. STOP 参考播放到末帧、抬脚等待超时、门控观测异常、进入 STOP 后超过 8 秒或姿态超出软停止包络，都会请求 **AMP 1124** 的新鲜零速度命令，并走原有约 **0.35 秒**交接。Decoder 初始化失败、规划失败或超时发生在参考接入前时，由原 WBC 正常播完当前动作再交 AMP。Speed10 的工作进程应答预算为 **180 ms**，控制器规划窗口为 **220 ms**。独立硬件急停和电机保护仍按底层保护工作。
 
-在编译前，把配套策略放到 `src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5/`：
+切换播放包会改变按停前的实际姿态、速度和载荷分布。同一动作同一帧因此可能命中不同回正分支。终点计算、选路、抬脚门控、STOP 跟踪 actor 和 AMP 交接均由共享 STOP 层执行。
 
-| 子目录 | 必备文件 |
-|---|---|
-| `l0_v5_amp_1124/` | `policy.rknn`，以及 [AMP 配置](deploy_config/amp1124/) 中的 `rl_config.yaml`、`joy_config.yaml` |
-| `stop_decoder_fp16/` | `stop_decoder.rknn` 和 [站姿标定](deploy_config/stop_decoder_fp16/stand_reference.json) |
-| `wbc_base_sonic800_73983_20261124/` | 完整部署动作包，包括 actor、动作参考、`base_manifest.json`、每动作配置和转换校验 |
+## 单独调整过的动作与通用规则
 
-若从已运行的板端复现，使用同一批次的三个策略目录。把 HPM 设备配置及日志各自留在对应运行环境。ODIN 的 aarch64 SDK 动态库由匹配的设备包提供，放到 `src/odin_ros_driver_rev1/module/sdk_api/lib/aarch64/`，保留 `libodin_sdk.so` 的相对链接链。HPM OTA 固件、第三方 SDK 二进制和实际策略权重单独分发。
+| 动作或起点 | 实际启用条件与处理 |
+| --- | --- |
+| Box 1 第 218 帧附近 | 直立并发生特定范围的横向移重时，冻结旧动作的未来参考预览，避免原动作在规划期间继续拉走支撑脚。 |
+| Box 1 第 329 帧附近 | 有向后动量且待收脚需要明显向前移动时，走连续回正，避免在制动尚未完成时暂停。 |
+| Box 1 第 511 帧附近 | 观测到的支撑侧、起始姿态和 AMP 目标与标定匹配时，启用 035000 制动移重参考，再收脚。其他起点按共享规则选路。 |
+| 瑜伽第 465 帧附近 | 静缓的宽侧站姿可保留原参考直接播放，跳过抬脚等待。需要门控的瑜伽参考用放宽的速度和拍数。 |
+| Billie Jean 第 596–597 帧附近 | 单腿高抬且进入快速落脚时冻结旧参考预览，已离地的摆脚可用快速落地时序。 |
+| Angry New 1 第 71–72 帧附近 | 快速向前俯身并下降时冻结旧动作参考的未来帧。规则按实测状态判断，也可作用于其他动作。 |
+| Approve、Thanks、Excuse 等下跪或下蹲 | 深屈膝下降和快速起身使用连续参考，避免在起落途中等待。满足深跪和低速支撑条件时修正起身段骨盆前倾，保持支撑足位置及 AMP 终点。 |
+| 大步距单步和已离地回收 | 直接回收时序从 **10 cm** 的适用位移开始评估。常规加速约 **1.2–3 倍**，保留起落和减速。已悬空快速落脚及蹲起恢复使用各自的时序条件。 |
+
+帧号便于定位当时的复验起点。动作专项由动作 ID 加实测姿态判断，其他多数分支按姿态、速度和几何条件判断。
+
+## 模型与资产
+
+策略根目录为 `src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5/`。GitHub 提供源码和[板端资产校验表](deploy_config/STOP-SPEED15-ASSETS.json)。本地交付压缩包带模型权重、动作参考、转换元数据和板端运行依赖。
+
+| 目录 | 功能 |
+| --- | --- |
+| `wbc_base_sonic800_73983_20261124/` | Sonic800 73983 原动作 WBC，14 个娱乐和困难全身动作。 |
+| `wbc_base_soft_smresumeppo_20261120/` | Soft SMresumePPO 原动作 WBC，226 个情绪和飞书交付动作。 |
+| `stop_tracker_sonic800_035000/` | 独立 STOP 跟踪 actor，包含 RKNN、源 ONNX、关节和控制配置以及校验。所有 STOP 能力均保留在 Speed10 及这套 tracker 中。 |
+| `stop_speed15_fp16/` | 保留原目录名的默认 Speed10。含基础和增强 FP16 decoder、归一化、快速收脚时序、制动移重标定、站姿标定和离线样例。 |
+| `stop_decoder_fp16/` | 可显式选择的 v2000 FP16 旧模型和站姿标定。参考仍由独立的 035000 跟踪。 |
+| `l0_v5_amp_1124/` | 回正完成后的 AMP 1124 actor、关节与手柄配置。 |
+
+[STOP 控制与交接](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [RKNN 工作进程](src/l0_ros2_deploy_v2/legged_deploy/scripts/stop_speed15_worker.py) · [Speed10 Python 源码](src/l0_ros2_deploy_v2/legged_deploy/scripts/speed10/) · [启动配置](deploy_config/wbc-production.example.env)
+
+Speed10 Python 源码目录是板端资产内对应脚本的逐字节镜像。生产 worker 从策略目录加载脚本、足底几何及模型。更新 Python 逻辑时一并更新资产目录和校验清单。[校验脚本](deploy_config/check_stop_release.py)
+
+## RK3588 准备和离线检查
+
+建议将本地交付包解压到新的目录，例如 `/userdata/forlinx/stop_workspace`。保留设备对应的 HPM 配置，检查 ODIN aarch64 SDK 及相对符号链接。工作区需要 ROS 2 Humble，Speed10 worker 需要 Python 3.10 及以上、NumPy、SciPy 和板端 RKNNLite。worker 会将 RKNNLite 的实际 runtime 显式定位到工作区内的 RKNN 2.3.2。需要指定 Python 时设置 `L0_STOP_SPEED15_PYTHON`。
+
+以下命令校验资产、执行编译和检查两套包的实际启动配置。它们不会启动电机或实机回放。
 
 ```bash
-cp deploy_config/wbc-production.example.env deploy_config/wbc-production.env
-source /opt/ros/humble/setup.bash
-colcon build --cmake-args -DLEGGED_DEPLOY_BACKEND=RKNN -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-bash ./start.sh --dry-run
+python3 deploy_config/check_stop_release.py
+bash src/l0_ros2_deploy_v2/scripts/quick_build.sh
+bash start.sh --dry-run wbc_lora_bundle:=wbc_base_sonic800_73983_20261124
+bash start.sh --dry-run wbc_lora_bundle:=wbc_base_soft_smresumeppo_20261120
+bash start.sh --dry-run stop_decoder:=v2000
 ```
 
-生产配置默认选择 `l0_v5_amp_1124`，搭配 `wbc_base_sonic800_73983_20261124` 的可用动作。HPM 和运控使用同一 ROS 域。在真机按对应设备流程启动 HPM，确认硬件反馈和电机就绪后，从本工作区启动 `bash ./start.sh`。控制器日志出现 `Soft STOP RKNN FP16 decoder preloaded and warmed` 表示模型就绪。动作选发可用 `bash ./console.sh`。
-
-## 软 STOP 的触发和交接
-
-- **手柄。** WBC 正在执行动作时，按 **LT＋方向键左**。组合键只在按下沿触发，AMP 控制时忽略。
-- **命令行。** 在运行所用的同一 ROS 域调用控制器服务。
-
-```bash
-source install/setup.bash
-ros2 service call /control/wbc/stop robot_interfaces/srv/ControlWbcMotion "{command: 4}"
-```
-
-`ControlWbcMotion` 增加 `STOP=4` 并绑定当前动作执行 ID。服务返回表示请求排队，随后由 50 Hz WBC worker 锁定按停帧。原参考的前、当、后一帧交给后台规划器，生成新参考并交回原 WBC 编码器。AMP 用本次执行 ID 预览零速动作，等到新鲜指令后，控制器用 0.35 秒全身混合切换。规划超时或结果不可用时进入同一 AMP 恢复路径。现有姿态保护、看门狗和人工急停继续生效。
-
-| 改动 | 入口 |
-|---|---|
-| 手柄与 STOP 服务 | [JoystickInput.cpp](src/l0_ros2_deploy_v2/legged_controllers/src/JoystickInput.cpp) · [LeggedControllerRosIo.cpp](src/l0_ros2_deploy_v2/legged_controllers/src/LeggedControllerRosIo.cpp) · [ControlWbcMotion.srv](src/l0_ros2_deploy_v2/robot_interfaces/srv/ControlWbcMotion.srv) |
-| 规划、轨迹切换与 C++ 合成 | [rl_controller_wbc_soft_stop.cpp](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [stop_reference_fp16.cpp](src/l0_ros2_deploy_v2/legged_deploy/src/stop_reference_fp16.cpp) |
-| AMP 预览和交接 | [rl_controller.cpp](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller.cpp) · [PolicyMux.cpp](src/l0_ros2_deploy_v2/legged_controllers/src/PolicyMux.cpp) · [LeggedControllerWbc.cpp](src/l0_ros2_deploy_v2/legged_controllers/src/LeggedControllerWbc.cpp) |
-
-## RKNN FP16 模型准备
-
-用 RKNN Toolkit2 **2.3.2**，目标 `rk3588`，`float_dtype=float16`，关闭整数化量化。[转换脚本](deploy_config/convert_stop_rknn_fp16.py)
-
-```bash
-python3 deploy_config/convert_stop_rknn_fp16.py stop_decoder.onnx stop_decoder.rknn
-python3 deploy_config/convert_stop_rknn_fp16.py amp1124.onnx policy.rknn
-```
-
-`stop_decoder.onnx` 是第 2,000 步权重导出的下肢子模型，SHA-256 为 `f0eb0bac77b27425ee379721372eb92c5d496bff4ff0cce4a081f4e4ba720123`。AMP 1124 源模型 SHA-256 为 `d52111f0bf384bc7165bbf4ca5e1bbcafad79ff4d14e7a9dba9fe8268e77d77a`。原验证资产和产生的 RKNN 摘要见 [validation.json](handoff/20261127-stop/validation.json)。
-
-板端用 FP16 Decoder 运行骨盆及腿部补间，C++ 合成上肢与头部。PartyMimic 发布的同版本全身 ONNX 可在 x86 CPU 上一次生成完整轨迹，便于离线验证。
-
-## 验证结果
-
-- 原板端部署构建 22 个包通过，正式启动 dry-run 和手柄状态测试通过。
-- FP16 板端对照 111 条轨迹，帧数全部一致，最大关节差 0.00268 rad，推理及合成 P95 11.53 ms。[数值报告](handoff/20261127-stop/validation.json)
-- 隔离在线测试验证 WBC 持续发指令时 AMP 能给出匹配的预览，也验证了规划超时的恢复路径。[在线测试](handoff/20261127-stop/online_worker_smoke.json) · [超时测试](handoff/20261127-stop/timeout_worker_smoke.json)
-- 2026-11-27 真机日志中 36 次软 STOP 均生成参考并执行到末帧。操作者报告所测动作全部回正、无摔倒。[真机摘要](handoff/20261127-stop/hardware-summary.json)
+长期选择策略包时，把 `deploy_config/wbc-production.example.env` 复制为 **`deploy_config/wbc-production.env`**，修改新文件里的 `wbc_bundle`。参数优先级为 **命令行 → 生效的 .env → 启动默认值**。默认配置为 Speed10（启动参数名保留为 `speed15`）、Sonic800 73983 与 AMP 1124。确认配置后实机入口为 `bash start.sh`。交付资产的 RKNN 已生成。[按需重转入口](deploy_config/convert_pending_stop_assets.py)

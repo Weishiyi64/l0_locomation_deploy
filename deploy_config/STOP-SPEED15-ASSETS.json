@@ -1,0 +1,32 @@
+{
+  "upstream": "67869ea6c9bb2270eaff349d9f744e7b72d47efa",
+  "decoder": "stop_speed15_fp16",
+  "decoder_archive_sha256": "223f4179e3b527a0c51616e60d8bb9bf28d3784d61c949a05d992107011ee131",
+  "legacy": "stop_decoder_fp16",
+  "amp": "l0_v5_amp_1124",
+  "default_wbc": "wbc_base_sonic800_73983_20261124",
+  "default_wbc_actions": 14,
+  "soft_smresumeppo_wbc": {
+    "bundle": "wbc_base_soft_smresumeppo_20261120",
+    "actions": 226
+  },
+  "pending_board_conversion": [],
+  "decoder_version": "stop-speed10-20261203-035000-recovery",
+  "stop_runtime_profile": "shared_continuous_and_kneeling_recovery",
+  "stop_tracking_wbc": "stop_tracker_sonic800_035000",
+  "minimum_direct_return_m": 0.1,
+  "policy_root": "src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5",
+  "board_snapshot_sha256": {
+    "l0_v5_amp_1124/policy.rknn": "f48789fb928279450493181c738ede9ec5d375e682ec48b67a91c017cbf6ea1f",
+    "l0_v5_amp_1124/rl_config.yaml": "b60df57827bfd03e67f2b751aca60cc2c747ea65d05a87a327af7f0e277e19e2",
+    "l0_v5_amp_1124/joy_config.yaml": "d41b6f2a74b0f870ec34d8240867c3be513800da4a3223e76fd243b9f18deac5",
+    "stop_tracker_sonic800_035000/model/actor.rknn": "eafaef1982abb1c3ebc0117e732a289d579935c837299210520bf29db6b374ff",
+    "stop_tracker_sonic800_035000/rl_config.yaml": "80babada903a515c0167298b328eba9d1b41708e25b6add42a18e4b09e2110a5",
+    "stop_tracker_sonic800_035000/model/actor.onnx": "cc320b24856937c7bf8e6f29997a6313ff04152426a3a6531e26977cd933de5a",
+    "stop_decoder_fp16/stop_decoder.rknn": "b0bbe560ebd91b1b245390fa20aa01a48479b67194c62d636ae9c4da187d1e10",
+    "stop_decoder_fp16/stand_reference.json": "af17af2c56349c78a2fc67227b7a093d9b741d58a9fd5fb9933afd42abe8cb1c",
+    "stop_speed15_fp16/SHA256SUMS": "6aae0117ce9878f1b4f8e30c887362a496098a805f2e58700e0a8d28cdf8649e",
+    "wbc_base_sonic800_73983_20261124/INSTALLATION.json": "6a8749ea8562842f9b18003f14a0dbbf7a242d9c3465040c60e14ee784e928b0",
+    "wbc_base_soft_smresumeppo_20261120/INSTALLATION.json": "b62777a289adadcc85434a26601085d0faafb36de8a6384fd999f1f749b42d67"
+  }
+}

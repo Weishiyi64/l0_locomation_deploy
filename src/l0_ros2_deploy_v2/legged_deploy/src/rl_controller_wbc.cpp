@@ -92,7 +92,8 @@ RLWbc::RLWbc(rclcpp::Node::SharedPtr node) : BaseRLController(node), node_(std::
   std::string manifest;
   if (!node_->get_parameter("wbc_lora_manifest", manifest) || manifest.empty())
     throw std::runtime_error("WBC requires a complete LoRA bundle (wbc_lora_manifest)");
-  if (YAML::LoadFile(manifest)["format"].as<std::string>() == "wbc_base_graph_v1") {
+  const auto graph = YAML::LoadFile(manifest);
+  if (graph["format"].as<std::string>() == "wbc_base_graph_v1") {
     base_assets_ = std::make_unique<WbcBaseAssets>(manifest, policies);
     shared_policy_ = std::make_unique<InferenceModel>(base_assets_->modelPath());
     if (!base_assets_->ilaPath().empty()) {
@@ -185,14 +186,16 @@ void RLWbc::loadConfig(Motion& motion, const std::string& path) {
   if (!joint_names_.empty() && joints != joint_names_)
     throw std::runtime_error("All WBC motions must have identical observation joint names/order");
   if (joint_names_.empty()) joint_names_ = joints;
-  for (const char* key : {"kps", "kds"})
-  {
-    const auto gains = asDoubleList(robot[key], std::string("RobotCfg.") + key);
+  const auto load_gains = [&](const char* key) {
+    auto gains = asDoubleList(robot[key], std::string("RobotCfg.") + key);
     if (gains.size() != kJointCount || !std::all_of(gains.begin(), gains.end(), [](double value) {
           return std::isfinite(value) && value >= 0.0;
         }))
       throw std::runtime_error(std::string("Invalid WBC gains: ") + key);
-  }
+    return gains;
+  };
+  motion.kps_ = load_gains("kps");
+  motion.kds_ = load_gains("kds");
   const auto defaults = asDoubleList(robot["default_joint_angles"], "RobotCfg.default_joint_angles");
   const auto scales = asDoubleList(robot["action_scale"], "RobotCfg.action_scale");
   if (joint_names_.size() != kJointCount || defaults.size() != kJointCount || scales.size() != kJointCount)
@@ -247,8 +250,26 @@ void RLWbc::initializeModel(Motion& motion, bool load_reference) {
     const auto& override_path = base_assets_->action(motion.motion_id_).model;
     if (!override_path.empty()) motion.model_ = std::make_unique<InferenceModel>(override_path);
   }
-  motion.policy_ = motion.model_ ? motion.model_.get() : shared_policy_.get();
-  if (motion.policy_->inputCount() != (base_assets_ ? 2U : 33U) || motion.policy_->outputCount() != 1)
+  bindActor(motion, motion.model_ ? *motion.model_ : *shared_policy_, static_cast<bool>(base_assets_));
+  if (motion.json_reference_ || !load_reference || motion.reference_model_) return;
+  auto reference_model = std::make_unique<InferenceModel>(base_assets_ ? base_assets_->action(motion.motion_id_).reference :
+      lora_assets_->referencePath(lora_assets_->action(motion.adapter_id_)));
+  if (reference_model->inputCount() != 1 || reference_model->inputIndex("time_step") != 0 ||
+      reference_model->inputElements() != 1 || reference_model->outputCount() != kReferenceOutputs.size())
+    throw std::runtime_error("WBC reference inference must have time_step[1,1] and six reference outputs");
+  for (std::size_t i = 0; i < kReferenceOutputs.size(); ++i)
+  {
+    const int index = reference_model->outputIndex(kReferenceOutputs[i]);
+    if (index < 0 || reference_model->outputElements(index) != kReferenceOutputSizes[i])
+      throw std::runtime_error(std::string("WBC reference inference output size/name mismatch: ") + kReferenceOutputs[i]);
+    motion.reference_output_indices_[i] = index;
+  }
+  motion.reference_model_ = std::move(reference_model);
+}
+
+void RLWbc::bindActor(Motion& motion, InferenceModel& policy, bool fixed_actor) {
+  motion.policy_ = &policy;
+  if (policy.inputCount() != (fixed_actor ? 2U : 33U) || policy.outputCount() != 1)
     throw std::runtime_error("WBC actor input/output count differs from its manifest format");
   motion.policy_input_index_ = motion.policy_->inputIndex(motion.policy_input_name_);
   motion.command_input_index_ = motion.policy_->inputIndex(motion.command_input_name_);
@@ -264,7 +285,7 @@ void RLWbc::initializeModel(Motion& motion, bool load_reference) {
       motion.policy_->outputElements(motion.output_index_) != kJointCount)
     throw std::runtime_error("WBC inference tensor sizes do not match policy[399], command_short[240], action[21]");
 
-  if (base_assets_) {
+  if (fixed_actor) {
     for (int i : {motion.policy_input_index_, motion.command_input_index_}) {
       const auto dims = motion.policy_->inputShape(i);
       const auto width = motion.policy_->inputElements(i);
@@ -275,20 +296,6 @@ void RLWbc::initializeModel(Motion& motion, bool load_reference) {
     if (!isFloatingTensor(*motion.policy_, motion.output_index_, false))
       throw std::runtime_error("Fixed WBC actor requires floating point action output");
   }
-  if (motion.json_reference_ || !load_reference || motion.reference_model_) return;
-  auto reference_model = std::make_unique<InferenceModel>(base_assets_ ? base_assets_->action(motion.motion_id_).reference :
-      lora_assets_->referencePath(lora_assets_->action(motion.adapter_id_)));
-  if (reference_model->inputCount() != 1 || reference_model->inputIndex("time_step") != 0 ||
-      reference_model->inputElements() != 1 || reference_model->outputCount() != kReferenceOutputs.size())
-    throw std::runtime_error("WBC reference inference must have time_step[1,1] and six reference outputs");
-  for (std::size_t i = 0; i < kReferenceOutputs.size(); ++i)
-  {
-    const int index = reference_model->outputIndex(kReferenceOutputs[i]);
-    if (index < 0 || reference_model->outputElements(index) != kReferenceOutputSizes[i])
-      throw std::runtime_error(std::string("WBC reference inference output size/name mismatch: ") + kReferenceOutputs[i]);
-    motion.reference_output_indices_[i] = index;
-  }
-  motion.reference_model_ = std::move(reference_model);
 }
 
 bool RLWbc::captureFrame(RobotFrame& frame, std::array<double, 4>* orientation_wxyz, std::string& error,
@@ -434,10 +441,25 @@ std::vector<float> RLWbc::makeCommandInput(const std::array<double, 4>& robot_or
   {
     int index;
 #ifdef USE_RKNN
-    // Positive indices in the STOP trajectory continue beyond the source clip's end.
-    if (!reset_anchor && !stop_rows_.empty() && reference_index+offset >= stop_anchor_)
-      index = stop_anchor_+std::min(reference_index+offset-stop_anchor_,static_cast<int>(stop_rows_.size())-1);
-    else
+    if (!reset_anchor && stop_speed15_ && !stop_rows_.empty() && offset<0 &&
+        static_cast<std::size_t>(-offset) <= stop_history_.size()) {
+      const auto& row=stop_history_[stop_history_.size()-static_cast<std::size_t>(-offset)];
+      ReferenceFrame frame;
+      std::copy_n(row.begin(),3,frame.root_position.begin());
+      std::copy_n(row.begin()+3,4,frame.root_orientation.begin());
+      frame.joint_position.assign(row.begin()+7,row.end());
+      references.push_back(std::move(frame));
+      indices.push_back(-1000+offset);
+      continue;
+    }
+    // Preview may reach the preparation boundary but must not begin a gated swing.
+    if (!reset_anchor && !stop_rows_.empty() && reference_index+offset >= stop_anchor_) {
+      const int end = stop_boundary_ >= 0 && !stop_gate_released_ ?
+          stop_boundary_ : static_cast<int>(stop_rows_.size())-1;
+      index = stop_anchor_+std::min(reference_index+offset-stop_anchor_,end);
+    } else if (!reset_anchor && stop_rows_.empty() && stop_freeze_preview_ && offset>0) {
+      index = stop_anchor_;
+    } else
 #endif
       index = std::clamp(reference_index+offset,0,current_->reference_num_frames_-1);
     const auto previous = std::find(indices.begin(), indices.end(), index);
@@ -489,6 +511,15 @@ std::vector<float> RLWbc::makeCommandInput(const std::array<double, 4>& robot_or
   return input;
 }
 
+const RLWbc::Motion& RLWbc::actorForInference(bool commit_action) const {
+#ifdef USE_RKNN
+  if (commit_action && !stop_rows_.empty()) return *stop_actor_;
+#else
+  (void)commit_action;
+#endif
+  return *current_;
+}
+
 bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string& error, bool* deadline_miss) {
   if (deadline_miss) *deadline_miss = false;
   const auto inference_started = std::chrono::steady_clock::now();
@@ -515,10 +546,17 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
 #endif
       const bool record = actor_sample_pub_->get_subscription_count() > 0;
       ReferenceFrame reference;
-      auto command_input = makeCommandInput(orientation, reference_index, !commit_action, record ? &reference : nullptr);
+      bool save_reference = record;
+#ifdef USE_RKNN
+      save_reference |= commit_action;
+#endif
+      auto command_input = makeCommandInput(orientation, reference_index, !commit_action,
+                                            save_reference ? &reference : nullptr);
       const auto sequence = ++trace_sequence_;
       const auto policy_started = std::chrono::steady_clock::now();
-      if (ila_adapter_) {
+      const auto& actor = actorForInference(commit_action);
+      const bool use_motion_ila = &actor == current_ && ila_adapter_;
+      if (use_motion_ila) {
         std::array<float, kPolicyInputSize + kCommandInputSize> features;
         std::copy(policy_input.begin(), policy_input.end(), features.begin());
         std::copy(command_input.begin(), command_input.end(), features.begin() + kPolicyInputSize);
@@ -535,15 +573,15 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
                              reference_index, reference_count);
       }
       bool inferred;
-      if (lora_assets_) {
+      if (&actor == current_ && lora_assets_) {
         inferred = shared_policy_->runResident(policy_input.data(), policy_input.size(),
                                                command_input.data(), command_input.size());
       } else {
-        actor_inputs_[current_->policy_input_index_] = policy_input.data();
-        actor_sizes_[current_->policy_input_index_] = policy_input.size();
-        actor_inputs_[current_->command_input_index_] = command_input.data();
-        actor_sizes_[current_->command_input_index_] = command_input.size();
-        inferred = current_->policy_->run(actor_inputs_, actor_sizes_);
+        actor_inputs_[actor.policy_input_index_] = policy_input.data();
+        actor_sizes_[actor.policy_input_index_] = policy_input.size();
+        actor_inputs_[actor.command_input_index_] = command_input.data();
+        actor_sizes_[actor.command_input_index_] = command_input.size();
+        inferred = actor.policy_->run(actor_inputs_, actor_sizes_);
       }
       policy_sec_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - policy_started).count();
       if (record) {
@@ -556,16 +594,16 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
         trace->reference_frame = reference_index;
         trace->reference_root_position = reference.root_position;
         trace->reference_root_quat_wxyz = reference.root_orientation;
-        trace->reference_joint_position = std::move(reference.joint_position);
+        trace->reference_joint_position = reference.joint_position;
         trace->policy = std::move(policy_input);
         trace->command = std::move(command_input);
       }
       if (!inferred)
       {
-        error = current_->policy_->lastError();
+        error = actor.policy_->lastError();
         return false;
       }
-      auto action = current_->policy_->output(current_->output_index_);
+      auto action = actor.policy_->output(actor.output_index_);
       if (action.size() != kJointCount || !finiteVector(action))
       {
         error = "WBC policy returned an invalid action";
@@ -590,7 +628,7 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
       // Bound Qreference in radians after scaling; preserve raw actor history.
       for (std::size_t i = 0; i < kJointCount; ++i)
         posCmd_.target_positions[i] = std::max(-10.0, std::min(10.0,
-            static_cast<double>(action[i]) * current_->action_scale_[i] + current_->default_joint_positions_[i]));
+            static_cast<double>(action[i]) * actor.action_scale_[i] + actor.default_joint_positions_[i]));
       if (!publishPolicyCommand(rclcpp::Time(input_stamp, node_->get_clock()->get_clock_type())))
       {
         error = "WBC observation expired before command publication";
@@ -598,7 +636,10 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
       }
       if (commit_action)
       {
-        if (ila_adapter_) ila_history_.advance(ila_adapter_->output(0));
+#ifdef USE_RKNN
+        rememberStopReference(reference);
+#endif
+        if (use_motion_ila) ila_history_.advance(ila_adapter_->output(0));
         action_history_.push_front(action);
         while (action_history_.size() > static_cast<std::size_t>(current_->previous_action_steps_))
           action_history_.pop_back();
@@ -649,6 +690,14 @@ void RLWbc::prepareCallback(const std::shared_ptr<robot_interfaces::srv::Control
     if (!active_ || !current_ || request->request_id.empty() || request->request_id != posCmd_.source_id ||
         (!request->motion_id.empty() && request->motion_id != current_->motion_id_)) {
       response->message = "no matching active WBC execution";
+      return;
+    }
+    if (!stop_speed15_ && !stop_decoder_) {
+      response->message = "soft STOP unavailable; active WBC motion will complete normally";
+      return;
+    }
+    if (!stopActorCompatible(*current_)) {
+      response->message = "soft STOP actor ABI mismatch; active WBC motion will complete normally";
       return;
     }
     if (stop_requested_at_ == SteadyClock::time_point{}) stop_requested_at_ = SteadyClock::now();
@@ -1006,9 +1055,11 @@ void RLWbc::runLoop() {
       std::lock_guard<std::mutex> lock(mutex_);
       if (active_)
       {
-        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - motion_start_).count();
+        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - motion_start_).count();
         const double duration = current_->duration();
         RobotFrame current_frame;
+        std::array<double,4> current_orientation{};
+        int64_t observation_stamp=0;
         std::string state_error;
         bool amp_return_requested;
         {
@@ -1025,7 +1076,7 @@ void RLWbc::runLoop() {
           active_ = false;
           logTiming("AMP return requested");
         }
-        else if (!captureFrame(current_frame, nullptr, state_error))
+        else if (!captureFrame(current_frame, &current_orientation, state_error, &observation_stamp))
         {
           active_ = false;
           publishDone(false, state_error.c_str());
@@ -1040,7 +1091,7 @@ void RLWbc::runLoop() {
           std::string error;
           bool deadline_miss = false;
 #ifdef USE_RKNN
-          if (soft_stop) updateSoftStop(elapsed,current_frame);
+          if (soft_stop) updateSoftStop(elapsed,current_frame,current_orientation,observation_stamp);
 #endif
           if (!inferAndPublish(elapsed, true, error, &deadline_miss))
           {
@@ -1057,9 +1108,7 @@ void RLWbc::runLoop() {
             }
           }
 #ifdef USE_RKNN
-          else if (!stop_rows_.empty() && stop_tick_+1 < stop_rows_.size()) {
-            ++stop_tick_;
-          }
+          else if (soft_stop) advanceSoftStop();
 #endif
         }
       }

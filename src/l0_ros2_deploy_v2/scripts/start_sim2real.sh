@@ -22,6 +22,10 @@ while (($#)); do
 done
 wbc_options "${options[@]}"
 wbc_ros_environment
+cd -- "$wbc_workspace"
+if [[ -d "$wbc_workspace/deploy_config/python/rknnlite" ]]; then
+  export PYTHONPATH="$wbc_workspace/deploy_config/python${PYTHONPATH:+:$PYTHONPATH}"
+fi
 if $wbc_dry_run; then
   launch_dir=$(ros2 pkg prefix legged_controllers)/share/legged_controllers/launch
   exec /usr/bin/python3 -B "$launch_dir/deployment_config.py" "${launch_args[@]}"

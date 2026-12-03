@@ -73,11 +73,12 @@ def generate_launch_description():
         DeclareLaunchArgument('cloud_wake_timeout_sec', default_value='10.0'),
         DeclareLaunchArgument('cloud_health_overheat_c', default_value='85.0'),
         DeclareLaunchArgument('cloud_health_recover_c', default_value='80.0'),
-        DeclareLaunchArgument('wbc_lora_bundle', default_value='wbc_lora_fp16'),
+        DeclareLaunchArgument('wbc_lora_bundle', default_value='wbc_base_sonic800_73983_20261124'),
         DeclareLaunchArgument('wbc_mode', default_value='auto'),
         DeclareLaunchArgument('wbc_policies', default_value='[]'),
+        DeclareLaunchArgument('stop_decoder', default_value='speed15', choices=['speed15', 'v2000']),
         DeclareLaunchArgument('wbc_enabled', default_value='true'),
-        DeclareLaunchArgument('txt2motion_enabled', default_value='true'),
+        DeclareLaunchArgument('txt2motion_enabled', default_value='false'),
         DeclareLaunchArgument('bag_enabled', default_value='false'),
         DeclareLaunchArgument(
             'bag_name',
@@ -103,6 +104,7 @@ def generate_launch_description():
         package='legged_controllers',
         executable='sequential_launch_real.sh',
         name='sequential_launcher_real',
+        additional_env={'L0_STOP_DECODER': LaunchConfiguration('stop_decoder')},
         arguments=[
             robot_type,
             bag_enabled,

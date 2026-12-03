@@ -25,6 +25,7 @@
 
 #ifdef USE_RKNN
 #include "stop_reference_fp16.h"
+#include "stop_speed15.h"
 #endif
 
 class RLWbc : public BaseRLController {
@@ -37,6 +38,7 @@ class RLWbc : public BaseRLController {
     std::string robot_cfg_path_;
     std::vector<float> default_joint_positions_;
     std::vector<float> action_scale_;
+    std::vector<double> kps_, kds_;
     std::vector<int> history_steps_;
     std::vector<int> future_steps_;
     int previous_action_steps_{3};
@@ -78,6 +80,8 @@ class RLWbc : public BaseRLController {
   std::string rlCmdPublishTopic() const override;
   void loadConfig(Motion& motion, const std::string& path);
   void initializeModel(Motion& motion, bool load_reference = true);
+  static void bindActor(Motion& motion, InferenceModel& policy, bool fixed_actor);
+  const Motion& actorForInference(bool commit_action) const;
   void runLoop();
   bool inferAndPublish(double elapsed_sec, bool commit_action, std::string& error, bool* deadline_miss = nullptr);
   bool captureFrame(RobotFrame& frame, std::array<double, 4>* orientation_wxyz, std::string& error,
@@ -90,9 +94,24 @@ class RLWbc : public BaseRLController {
   void publishDone(bool success, const char* reason, bool soft_stop = false);
 #ifdef USE_RKNN
   void initializeSoftStop();
-  void updateSoftStop(double elapsed, const RobotFrame& state);
+  bool stopActorCompatible(const Motion& motion) const;
+  void updateSoftStop(double& elapsed, const RobotFrame& state,
+                      const std::array<double,4>& orientation, int64_t stamp);
+  void advanceSoftStop();
+  static StopReferenceFp16::Row packStopReference(const ReferenceFrame& frame);
+  void rememberStopReference(const ReferenceFrame& frame);
   void resetSoftStop();
   std::shared_ptr<StopReferenceFp16> stop_decoder_;
+  std::shared_ptr<StopSpeed15> stop_speed15_;
+  std::unique_ptr<Motion> stop_actor_;
+  std::future<bool> stop_gate_future_;
+  SteadyClock::time_point stop_gate_started_{}, stop_gate_sampled_{};
+  int64_t stop_gate_stamp_{0};
+  int stop_boundary_{-1}, stop_support_{-1}, stop_gate_ticks_{3}, stop_gate_good_{0};
+  double stop_gate_speed_{.14};
+  bool stop_gate_released_{false};
+  bool stop_freeze_preview_{false};
+  std::deque<StopReferenceFp16::Row> stop_history_;
   std::future<StopReferenceFp16::Plan> stop_future_;
   SteadyClock::time_point stop_requested_at_{};
   SteadyClock::time_point stop_plan_started_{};

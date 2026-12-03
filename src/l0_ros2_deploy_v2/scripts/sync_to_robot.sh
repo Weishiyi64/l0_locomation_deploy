@@ -82,12 +82,11 @@ fi
 
 # Bundle links in src must have their target on the receiving board first.
 ws_root="$(dirname "$source_root")"
-dest="/userdata_b/forlinx/stop_workspace/l0_deploy_v2_ws"
+dest="/userdata/forlinx/stop_workspace"
 extra_options=()
 [[ "${2:-}" != --dry-run ]] || extra_options+=(--dry-run --itemize-changes)
 for directory in assets zy_assets; do
   [[ -d "$ws_root/$directory" ]] || continue
   rsync -avz "${extra_options[@]}" "$ws_root/$directory/" "forlinx@${robot_ip}:$dest/$directory/"
 done
-rsync "${options[@]}" "${sources[@]}" \
-  "forlinx@${robot_ip}:/userdata_b/forlinx/stop_workspace/l0_deploy_v2_ws/src/"
+rsync "${options[@]}" "${sources[@]}" "forlinx@${robot_ip}:$dest/src/"

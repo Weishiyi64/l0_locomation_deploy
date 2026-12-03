@@ -14,6 +14,7 @@
 
 # Board-local policy installation, generated runtime records and device settings.
 /deploy_config/wbc-production.env
+/deploy_config/python/
 /runs/
 /deploy_records/
 /src/hpm_transport_ros2/ota/

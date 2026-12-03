@@ -380,7 +380,7 @@ void LeggedController::updateWbcControlState() {
       lock.lock();
       if (!fsm_->isWalking()) return;
     }
-    if (wbc_return_pending_.load() && (!wbc_live_return_ || safe) &&
+    if (wbc_return_pending_.load() &&
         policyMux_.rlReturnCommandReady(wbc_return_id_))
     {
       wbc_handoff_pending_ = true;
@@ -462,7 +462,7 @@ void LeggedController::updateWbcControlState() {
         return;
       }
       if (wbc_handoff_target_ == PolicyCmdSource::kRl &&
-          (!wbc_return_pending_.load() || (wbc_live_return_ && !safe) ||
+          (!wbc_return_pending_.load() ||
            !policyMux_.rlReturnCommandReady(wbc_return_id_)))
       {
         wbc_handoff_pending_ = false;

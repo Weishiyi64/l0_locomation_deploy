@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Run the packaged STOP FP16 runtime on a private socket owned by the WBC worker."""
+import json
+import os
+from pathlib import Path
+import sys
+
+# Keep library diagnostics off the full-duplex protocol.
+reply = os.fdopen(os.dup(sys.stdout.fileno()), 'w', encoding='utf-8', buffering=1)
+os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+os.environ['OPENBLAS_NUM_THREADS'] = '1'
+os.environ['OMP_NUM_THREADS'] = '1'
+
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root/'enhanced/scripts/upright_stop'))
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from dynamic_stop_rknn import RK3588DynamicStop
+from inbetweener_data import rotation_matrix
+from stop_dynamic_host import board_observation, ready_for_swing
+
+
+def compose(plan, entry, standing, stationary):
+    lower = plan.lower
+    quats = Rotation.from_matrix(rotation_matrix(lower)).as_quat(scalar_first=True)
+    lower = np.vstack((plan.start[:19], np.c_[lower[:,:3], quats, lower[:,9:]]))
+    previous, _, following = entry[:,19:]
+    start = plan.start[19:]
+    finish = standing[12:]
+    delta = following-previous
+    if stationary:
+        u = np.linspace(0.,1.,31)[:,None]
+        upper = start+(3*u*u-2*u**3)*(finish-start)+u*(1-u)**2*.60*delta/.04
+    else:
+        u = np.linspace(0.,1.,5)[:,None]
+        a = 2*(u-6*u**3+8*u**4-3*u**5)
+        b = 8*u*u*(1-u)**3
+        brake = start+a*delta+b*(following+previous-2*start)
+        count = int(min(394,np.ceil(max(.8,float(np.max(abs(plan.start[7:]-standing)))*.85)/.02)))
+        u = np.linspace(0.,1.,count+1)[:,None]
+        upper = np.vstack((brake,start+u**3*(10-15*u+6*u*u)*(finish-start)))
+    grid=np.arange(max(len(lower),len(upper)))
+    return np.c_[lower[np.minimum(grid,len(lower)-1)],upper[np.minimum(grid,len(upper)-1)]]
+
+
+def request(model, standing, msg):
+    if msg[0]=='plan':
+        _,entry,imu,gyro,joints,velocity,stationary,box_braking=msg
+        entry=np.asarray(entry,dtype=float)
+        if entry.shape!=(3,28) or not np.isfinite(entry).all():
+            raise ValueError('Invalid STOP entry')
+        plan=model.predict(entry[1],imu,gyro,joints,velocity,enable_candidate=True,
+                           allow_box_braking=box_braking is True)
+        rows=compose(plan,entry,standing,bool(stationary))
+        stage=-1 if plan.stages is None else int(plan.stages[0])
+        return dict(rows=rows.tolist(), lower_frames=len(plan.lower)+1, boundary=stage,
+                    support=-1 if plan.support is None else int(plan.support),
+                    gate_speed=plan.swing_speed_limit, gate_ticks=plan.swing_ready_ticks,
+                    path=plan.path, timing_factor=plan.timing_factor)
+    if msg[0]=='gate':
+        _,command,imu,gyro,joints,velocity,boundary,side,limit,yoga_gate,*options=msg
+        if len(options)>2:
+            raise ValueError('Invalid Speed10 gate request')
+        _,obs=board_observation(command,imu,gyro,joints,velocity,support=side)
+        return dict(ready=bool(ready_for_swing(obs,np.asarray(boundary,dtype=float),side,
+                                              speed_limit=limit,yoga_gate=yoga_gate is True,
+                                              allow_unloaded_swing=bool(options) and options[0] is True,
+                                              allow_settled_mismatch=len(options)==2 and options[1] is True)))
+    raise ValueError('Unknown Speed15 operation')
+
+
+def send(data):
+    print(json.dumps(data,ensure_ascii=True,allow_nan=False,separators=(',',':')),file=reply,flush=True)
+
+
+def main():
+    model=None
+    try:
+        from rknnlite.api.rknn_runtime import RKNNRuntime
+
+        package_root=Path(__file__).resolve().parents[1]
+        runtime=package_root/'third_party/rknn_runtime/lib/librknnrt.so'
+        if not runtime.is_file():
+            runtime=package_root/'librknnrt.so'
+        runtime=runtime.resolve(strict=True)
+        if not callable(getattr(RKNNRuntime,'_get_rknn_api_lib_path',None)):
+            raise RuntimeError('RKNNLite cannot select the packaged Speed10 runtime')
+        # This RKNNLite build resolves an absolute system path and ignores LD_LIBRARY_PATH.
+        RKNNRuntime._get_rknn_api_lib_path=lambda _: str(runtime)
+        print(f'Speed10 RKNN runtime: {runtime}',file=sys.stderr,flush=True)
+        amp=root/'enhanced/data/upright_interpolation_v1/amp1124_stand.json'
+        standing=np.asarray(json.loads(amp.read_text())['representative_frame']['q_stand_rad'])
+        # Use the recovery profiles calibrated with 035000 for every deployed WBC.
+        model=RK3588DynamicStop(root/'baseline',root/'enhanced',sonic035000=True)
+        with np.load(root/'sensor-fixtures.npz',allow_pickle=False) as fixtures:
+            for case in ('real-018','real-014'):
+                x=fixtures[case]
+                model.predict(x[:28],x[28:32],x[32:35],x[35:56],x[56:77],enable_candidate=True)
+        send({'ok':True})
+        for row in sys.stdin:
+            try:
+                if len(row)>8192:
+                    raise ValueError('Oversized Speed15 request')
+                send(dict(ok=True,**request(model,standing,json.loads(row))))
+            except Exception as exc:
+                send(dict(ok=False,error=str(exc)[:400]))
+    except Exception as exc:
+        send(dict(ok=False,error=str(exc)[:400]))
+    finally:
+        if model is not None:
+            model.close()
+
+
+if __name__=='__main__':
+    main()

@@ -123,8 +123,9 @@ add_executable(rl_controller
   src/rl_controller_wbc_json.cpp
 )
 if(LEGGED_DEPLOY_USE_RKNN)
-  target_sources(rl_controller PRIVATE src/rknn_model.cpp src/wbc_io_probe.cpp src/stop_reference_fp16.cpp src/rl_controller_wbc_soft_stop.cpp)
+  target_sources(rl_controller PRIVATE src/rknn_model.cpp src/wbc_io_probe.cpp src/stop_reference_fp16.cpp src/stop_speed15.cpp src/rl_controller_wbc_soft_stop.cpp)
   set_target_properties(rl_controller PROPERTIES INSTALL_RPATH "$ORIGIN/..")
+  install(PROGRAMS scripts/stop_speed15_worker.py DESTINATION lib/${PROJECT_NAME})
 else()
   target_sources(rl_controller PRIVATE src/onnx_model.cpp)
 endif()

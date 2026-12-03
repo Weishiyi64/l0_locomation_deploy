@@ -157,7 +157,25 @@ StopReferenceFp16::Plan StopReferenceFp16::plan(Entry entry, bool stationary) {
       throw std::runtime_error("STOP nonfinite composed reference");
   }
   base.front() = first;
-  Plan result{{first},count,max_projection,0.};
+  return boundRows(base,count,max_projection);
+}
+
+StopReferenceFp16::Plan StopReferenceFp16::boundRows(std::vector<Row>& base, int count,
+                                                       double max_projection, int boundary) {
+  if (base.empty() || base.size()>kMaximumFrames || boundary>=static_cast<int>(base.size()))
+    throw std::runtime_error("STOP invalid reference size");
+  for (auto& row : base) {
+    if (!std::all_of(row.begin(),row.end(),[](double v){return std::isfinite(v);}))
+      throw std::runtime_error("STOP nonfinite composed reference");
+    copyQuaternion(row,quaternion(row));
+    for (int j=0; j<12; ++j) {
+      const double bounded = std::clamp(row[7+j],kBounds[j][0],kBounds[j][1]);
+      max_projection=std::max(max_projection,std::abs(bounded-row[7+j]));
+      row[7+j]=bounded;
+    }
+  }
+  const int count_full=static_cast<int>(base.size());
+  Plan result{{base.front()},count,max_projection,0.};
   for (int i=1; i<count_full; ++i) {
     const auto& a = base[i-1];
     const auto& b = base[i];
@@ -175,6 +193,7 @@ StopReferenceFp16::Plan StopReferenceFp16::plan(Entry entry, bool stationary) {
       copyQuaternion(row,quaternion(a).slerp(t,quaternion(b)).normalized());
       result.rows.push_back(row);
     }
+    if (i==boundary) result.boundary=static_cast<int>(result.rows.size());
     result.rows.push_back(b);
   }
   return result;

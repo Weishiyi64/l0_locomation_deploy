@@ -11,13 +11,16 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != aarch64 ]]; then
   exit 1
 fi
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$script_dir/../../.."
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+workspace="$(cd -- "$script_dir/../../.." && pwd -P)"
+cd -- "$workspace"
 source /opt/ros/humble/setup.bash
 
-bash src/odin_ros_driver_rev1/script/build_ros2.sh
-
-exec colcon build --base-paths src --packages-up-to hpm_system legged_real l0_v5_description \
-  --packages-skip odin_ros_driver_rev1 --parallel-workers 1 \
-  --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
-  --ament-cmake-args -DAMENT_CMAKE_SYMLINK_INSTALL=OFF
+export MAKEFLAGS="${MAKEFLAGS:--j2}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+exec colcon --log-base "$workspace/log" build --base-paths "$workspace/src" \
+  --build-base "$workspace/build" --install-base "$workspace/install" \
+  --packages-up-to hpm_system legged_real legged_deploy l0_v5_description \
+    legged_mujoco mujoco luvbot_cloud_bridge set_zero \
+  --parallel-workers 1 \
+  --cmake-args -DLEGGED_DEPLOY_BACKEND=RKNN -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
