@@ -11,7 +11,7 @@
     "actions": 226
   },
   "pending_board_conversion": [],
-  "decoder_version": "stop-speed10-20261203-board-final",
+  "decoder_version": "stop-speed10-20261204-kneeling-settle",
   "stop_runtime_profile": "shared_continuous_and_kneeling_recovery",
   "stop_tracking_wbc": "stop_tracker_sonic800_035000",
   "minimum_direct_return_m": 0.1,
@@ -25,7 +25,7 @@
     "stop_tracker_sonic800_035000/model/actor.onnx": "cc320b24856937c7bf8e6f29997a6313ff04152426a3a6531e26977cd933de5a",
     "stop_decoder_fp16/stop_decoder.rknn": "b0bbe560ebd91b1b245390fa20aa01a48479b67194c62d636ae9c4da187d1e10",
     "stop_decoder_fp16/stand_reference.json": "af17af2c56349c78a2fc67227b7a093d9b741d58a9fd5fb9933afd42abe8cb1c",
-    "stop_speed15_fp16/SHA256SUMS": "36e80f1ffec471ec8009780d9cc0c903494d3303e14309a22269f55255cee98d",
+    "stop_speed15_fp16/SHA256SUMS": "28b4c7e09529274297bc4f9c3ddde373dcf2e0f1dc56e63d1a19f405e86d2b71",
     "wbc_base_sonic800_73983_20261124/INSTALLATION.json": "6a8749ea8562842f9b18003f14a0dbbf7a242d9c3465040c60e14ee784e928b0",
     "wbc_base_soft_smresumeppo_20261120/INSTALLATION.json": "b62777a289adadcc85434a26601085d0faafb36de8a6384fd999f1f749b42d67",
     "stop_tracker_sonic800_73983/rl_config.yaml": "1960d8e62bed185a7d7390f918156767f9f2a983477d09e405eff91555cc0b59",
@@ -33,5 +33,6 @@
     "stop_tracker_sonic800_73983/model/actor.onnx": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c"
   },
   "kneeling_tracking_wbc": "stop_tracker_sonic800_73983",
-  "board_controller_sha256": "0b7ca1ac9caed2921b5f1795a1105bb0ef2625b31ec961da68375238aad25412"
+  "board_controller_sha256": "55108ae4d3c35f2645f73afda32c8dc47913d9ab57aa8c609e366b2ec4c3eca8",
+  "runtime_asset_check": "paths-and-formats"
 }

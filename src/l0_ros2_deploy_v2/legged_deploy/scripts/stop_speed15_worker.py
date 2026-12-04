@@ -19,7 +19,7 @@ from scipy.spatial.transform import Rotation
 
 from dynamic_stop_rknn import RK3588DynamicStop
 from inbetweener_data import rotation_matrix
-from kneeling_source import complete_source_rise, complete_source_rows
+from kneeling_source import complete_source_rise, complete_source_rows, smooth_anchored_rise
 from motion_recovery import RISES, box_stance_transfer, original_rise, pin_stance_sole
 from stop_dynamic_host import board_observation, ready_for_swing
 
@@ -61,7 +61,7 @@ def request(model, standing, msg):
                            allow_box_braking=box_braking is True,low_landing=low_landing,
                            dance_swing=dance_swing,box_late_swing=box_late_swing)
         profiles=root/'enhanced/original-rises.npz'
-        rise,source=complete_source_rise(plan,entry[1],motion_id,profiles)
+        rise,source=complete_source_rise(plan,entry[1],motion_id,profiles,frame=frame)
         rows=None if source is None else complete_source_rows(compose(rise,entry,standing,bool(stationary)),
                                                              source,standing)
         if rows is None:
@@ -73,6 +73,11 @@ def request(model, standing, msg):
                 motion_id=='L0_Approve_19_x2' and frame==98
                 and plan.support==0 and plan.stages is None):
             rows=pin_stance_sole(rows,0)
+        if motion_id=='L0_Approve_19_x2' and plan.path in ('complete_source_rise','original_kneel_rise'):
+            sigma=2.2 if plan.path=='complete_source_rise' else 1.8
+            rows=smooth_anchored_rise(rows,sigma)
+        elif motion_id=='L0_Thanks_20' and plan.path=='complete_source_rise':
+            rows=smooth_anchored_rise(rows,1.4)
         if plan.path=='box511_stance_recovery':
             rows=box_stance_transfer(rows)
         kneeling_tracker=motion_id in RISES and (

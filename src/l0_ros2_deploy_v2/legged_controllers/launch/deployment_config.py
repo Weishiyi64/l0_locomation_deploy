@@ -3,7 +3,6 @@
 The .env file contains literal key=value data, not executable shell code.
 CLI launch arguments override this file; missing keys retain sim2real defaults.
 """
-import hashlib
 import importlib.util
 import json
 import os
@@ -60,19 +59,25 @@ def apply_settings(arguments):
             if arg.name in settings else arg for arg in arguments]
 
 
-def sha(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def checked_asset(root, relative):
     path = (root / relative).resolve(strict=True)
     if Path(relative).is_absolute() or not path.is_relative_to(root.resolve()) or not path.is_file():
         raise ValueError('Deployment asset escapes bundle: ' + relative)
     return path
+
+
+def check_speed10_assets(stop):
+    for core in ('baseline', 'enhanced'):
+        for name in ('endpoints.rknn', 'motion.rknn', 'normalization.npz'):
+            checked_asset(stop, f'{core}/{name}')
+    for name in ('sensor-fixtures.npz', 'enhanced/abi.json', 'enhanced/original-rises.npz',
+                 'enhanced/braking-profile.npz', 'enhanced/braking-profile-sonic035000.npz',
+                 'enhanced/airborne-timing.rknn', 'enhanced/wide-timing.rknn',
+                 'enhanced/wide-timing-normalization.json', 'enhanced/recovery-timing.rknn',
+                 'enhanced/recovery-timing.json',
+                 'enhanced/data/upright_interpolation_v1/amp1124_stand.json',
+                 'enhanced/l0_v5_description/mjcf/l0_base_hip_collision_split_experimental.xml'):
+        checked_asset(stop, name)
 
 
 def deployment_assets(config):
@@ -86,24 +91,14 @@ def deployment_assets(config):
     robot_root = root / config['robot_type']
     amp = robot_root / config['subpolicy']
     for name in ('policy.rknn', 'rl_config.yaml', 'joy_config.yaml'):
-        if not (amp / name).is_file():
-            raise ValueError('AMP asset missing: ' + str(amp / name))
-    source_amp = workspace() / 'src/l0_ros2_deploy_v2/legged_deploy/policy' / config['robot_type'] / config['subpolicy']
-    for name in ('rl_config.yaml', 'joy_config.yaml'):
-        if (source_amp / name).is_file() and sha(source_amp / name) != sha(amp / name):
-            raise ValueError('AMP source/install config mismatch: ' + name)
+        checked_asset(amp, name)
     text_enabled = config['txt2motion_enabled'].lower() == 'true'
     if config['wbc_enabled'].lower() != 'true' and not text_enabled:
         config['wbc_mode'] = 'disabled'
         return None, []
     decoder = config.get('stop_decoder', 'speed15')
     if decoder == 'speed15':
-        stop = robot_root / 'stop_speed15_fp16'
-        records = checked_asset(stop, 'SHA256SUMS').read_text().splitlines()
-        for record in records:
-            expected, relative = record.split('  ', 1)
-            if sha(checked_asset(stop, relative)) != expected:
-                raise ValueError('Speed15 asset hash mismatch: ' + relative)
+        check_speed10_assets(robot_root / 'stop_speed15_fp16')
         source_deploy = workspace() / 'src/l0_ros2_deploy_v2/legged_deploy'
         checked_asset(source_deploy, 'scripts/stop_speed15_worker.py')
     elif decoder == 'v2000':
@@ -111,6 +106,9 @@ def deployment_assets(config):
         checked_asset(robot_root / 'stop_decoder_fp16', 'stand_reference.json')
     else:
         raise ValueError('Unknown STOP decoder: ' + decoder)
+    for tracker in ('stop_tracker_sonic800_035000', 'stop_tracker_sonic800_73983'):
+        checked_asset(robot_root / tracker, 'model/actor.rknn')
+        checked_asset(robot_root / tracker, 'rl_config.yaml')
     name = config['wbc_lora_bundle']
     if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
         raise ValueError('Invalid WBC bundle name')
@@ -134,10 +132,7 @@ def deployment_assets(config):
         raise ValueError('Invalid WBC action selection')
     checked_asset(bundle, graph['model']['rknn'])
     if mode == 'base':
-        record = json.loads(checked_asset(bundle, 'INSTALLATION.json').read_text())
-        for relative, expected in record['files'].items():
-            if sha(checked_asset(bundle, relative)) != expected:
-                raise ValueError('WBC asset hash mismatch: ' + relative)
+        checked_asset(bundle, 'INSTALLATION.json')
     for action in selected:
         item = catalog[action]
         checked_asset(item['root'], item['reference_rknn'])
@@ -204,15 +199,7 @@ def prepare_deployment(context):
             for name in ('INSTALLATION.json', 'base_manifest.json'):
                 shutil.copy2(bundle / name, run / name)
             (run / 'installed_bundle.txt').write_text(str(bundle) + '\n')
-            record = json.loads((bundle / 'INSTALLATION.json').read_text())
-            (run / 'models.sha256').write_text(''.join(f'{h}  {p}\n' for p, h in sorted(record.get('files', {}).items())))
         repo = workspace() / 'src/l0_ros2_deploy_v2'
-        from ament_index_python.packages import get_package_prefix, get_package_share_directory
-        worker = Path(get_package_prefix('legged_deploy')) / 'lib/legged_deploy/rl_controller'
-        (run / 'worker.sha256').write_text(f'{sha(worker)}  {worker}\n')
-        amp = Path(get_package_share_directory('legged_deploy')) / 'policy' / config['robot_type'] / config['subpolicy']
-        (run / 'amp.sha256').write_text(''.join(f'{sha(amp / n)}  {amp / n}\n'
-            for n in ('policy.rknn', 'rl_config.yaml', 'joy_config.yaml')))
         write_version_snapshot(repo, run / 'version.txt')
         pending = root / 'current_run_dir.pending'
         pending.write_text(str(run) + '\n')

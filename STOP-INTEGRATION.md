@@ -21,7 +21,7 @@ Speed10 的基础和增强分支均在 RK3588 NPU 上走 RKNN FP16。基础分�
 
 | 动作 | STOP 层处理 |
 | --- | --- |
-| Approve 19 x2、Thanks 20、Excuse 7、bow 3 | 满足深跪与起身条件时，从实测姿态连续接入对应起身参考，固定左支撑足，统一用 73983 跟踪。Excuse 7 增加短调整段，bow 3 下肢起身时序向 Approve 19 对齐。 |
+| Approve 19 x2、Thanks 20、Excuse 7、bow 3 | 满足深跪与起身条件时，从实测姿态连续接入对应起身参考，固定左支撑足，统一用 73983 跟踪。Approve 19 x2 平滑落脚，起身刚开始时接续当前进度。Thanks 20 深跪前倾时先稳足。Excuse 7 增加短调整段，bow 3 下肢起身时序向 Approve 19 对齐。 |
 | Box 1 | 第 511 帧附近匹配专项时，先制动移重并校正左支撑足，再加速收右脚，用 035000 跟踪。第 218、329 帧附近分别处理规划期间的参考预览和向后动量。 |
 | 彩盘舞 | 第 138 帧及 140–145 帧附近按摆脚和支撑状态续接摆动或加快落脚。 |
 | 瑜伽、Billie Jean 及快速收势 | 静缓的宽侧站保留直接回正，高抬腿可快速落脚，约 10 cm 以上合适的直接单步回收可用 1.2–3 倍时序。 |
@@ -32,6 +32,6 @@ Speed10 的基础和增强分支均在 RK3588 NPU 上走 RKNN FP16。基础分�
 
 1. 使用源码包，保留 `policy/l0_v5/` 下的 `stop_speed15_fp16`、`stop_decoder_fp16`、两个 `stop_tracker_sonic800_*` 以及 `l0_v5_amp_1124`。保留配套的 RKNN 2.3.2 runtime 和板端 Python 依赖。
 2. 另行放入需要播放的动作策略包，在 `deploy_config/wbc-production.env` 选择 `wbc_bundle`。默认 STOP 启动值 `stop_decoder=speed15` 对应 Speed10。AMP 保持 `l0_v5_amp_1124`。
-3. 运行 `python3 deploy_config/check_stop_release.py` 校验模型与 Python 镜像。按 [README](README.md) 编译并用 `bash start.sh --dry-run` 核对实际启动参数。
+3. 运行 `python3 deploy_config/check_stop_release.py` 检查必需模型。按 [README](README.md) 编译并用 `bash start.sh --dry-run` 核对实际启动参数。启动与动作选择检查文件、模型格式和关节配置，运行时跳过 SHA‑256 比对。
 
-[板端资产哈希](deploy_config/STOP-SPEED15-ASSETS.json) · [跟踪与交接实现](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [工作进程接口](src/l0_ros2_deploy_v2/legged_deploy/scripts/stop_speed15_worker.py)
+[板端版本与模型目录](deploy_config/STOP-SPEED15-ASSETS.json) · [跟踪与交接实现](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [工作进程接口](src/l0_ros2_deploy_v2/legged_deploy/scripts/stop_speed15_worker.py)

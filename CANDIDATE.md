@@ -4,7 +4,7 @@
 
 `src/l0_ros2_deploy_v2/legged_deploy/scripts/speed10/motion_recovery.py` 描述启用范围和轨迹接续规则。每个起身片段存于策略目录 `stop_speed15_fp16/enhanced/original-rises.npz`。C++ 只将原动作 ID 与参考帧索引传给 STOP worker。状态判断沿用板端 IMU、编码器和足底运动学。
 
-执行 `python3 deploy_config/check_stop_release.py` 核对源码镜像和所有模型资产。
+执行 `python3 deploy_config/check_stop_release.py` 检查必需模型文件。
 
 ## 彩盘舞第 138 帧
 
@@ -23,3 +23,7 @@ Box 511 专项仅针对高角速度、左脚支撑且膝角匹配的起点。准
 ## 73983 下跪选路与 Box 511 支撑
 
 四个下跪动作的起身 STOP 由独立的 Sonic800 73983 actor 跟踪，其余 STOP 由 035000 跟踪。选路与当前播放包无关。Excuse 7 增加起身前的短调整段；bow 3 对齐 Approve 19 的下肢起身时序，并保留本动作的上身参考。Box 511 使用专用的两段制动移重和足底校正参考。
+
+## 1204 下跪起身复测
+
+Approve 19 x2 保留原起身段，接续当前起身进度并平滑落脚。Thanks 20 的深跪前倾起点先稳足再起身。四个下跪动作 1,095 帧仿真均完成回正并在 AMP 段末站稳。

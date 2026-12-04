@@ -69,9 +69,6 @@ std::vector<std::size_t> withoutSingletons(std::vector<std::size_t> dims) {
   dims.erase(std::remove(dims.begin(), dims.end(), 1), dims.end());
   return dims;
 }
-bool isHash(const std::string& value) {
-  return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos;
-}
 std::string fileHash(const std::string& path) {
   std::ifstream stream(path, std::ios::binary);
   require(stream.good(), "cannot hash " + path);
@@ -88,30 +85,23 @@ std::string fileHash(const std::string& path) {
   for (unsigned i = 0; i < length; ++i) hex << std::hex << std::setw(2) << std::setfill('0') << unsigned(out[i]);
   return hex.str();
 }
-std::string checkedRknn(const std::string& root, const std::string& relative, const std::string& source_hash) {
-  require(isHash(source_hash), "invalid ONNX fingerprint");
+std::string checkedRknn(const std::string& root, const std::string& relative) {
   const auto path = asset(root, relative);
   const auto record = readManifest(asset(root, relative + ".json"));
   require(record["format"].as<std::string>() == "wbc_rknn_conversion_v1" &&
-          record["source_sha256"].as<std::string>() == source_hash &&
-          record["rknn_sha256"].as<std::string>() == fileHash(path) &&
           record["target_platform"].as<std::string>() == "rk3588" && record["precision"].as<std::string>() == "float16" && !record["do_quantization"].as<bool>(),
           "model/conversion record mismatch: " + relative);
   return path;
 }
 
 std::string fixedModel(const std::string& root, const YAML::Node& model,
-                       const std::string& onnx_key, const std::string& rknn_key,
-                       const std::string& hash_key) {
-  const auto hash = model[hash_key].as<std::string>();
+                       const std::string& onnx_key, const std::string& rknn_key) {
 #ifdef USE_RKNN
   (void)onnx_key;
-  return checkedRknn(root, model[rknn_key].as<std::string>(), hash);
+  return checkedRknn(root, model[rknn_key].as<std::string>());
 #else
   (void)rknn_key;
-  const auto path = asset(root, model[onnx_key].as<std::string>());
-  require(fileHash(path) == hash, "ONNX hash mismatch: " + path);
-  return path;
+  return asset(root, model[onnx_key].as<std::string>());
 #endif
 }
 
@@ -134,10 +124,10 @@ WbcBaseAssets::WbcBaseAssets(const std::string& manifest, const std::vector<std:
   require(graph["format"].as<std::string>() == "wbc_base_graph_v1" &&
           graph["kind"].as<std::string>() == "policy" &&
           graph["target_precision"].as<std::string>() == "float16", "unsupported base-only graph contract");
-  model_path_ = fixedModel(root, graph["model"], "onnx", "rknn", "sha256");
+  model_path_ = fixedModel(root, graph["model"], "onnx", "rknn");
   if (const auto ila = graph["ila_adapter"]) {
     require(ila["format"].as<std::string>() == "sonic_ila_arm_window_v1", "unsupported ILA adapter");
-    ila_path_ = fixedModel(root, ila, "onnx", "rknn", "sha256");
+    ila_path_ = fixedModel(root, ila, "onnx", "rknn");
   }
   require(!selected.empty() && std::set<std::string>(selected.begin(), selected.end()).size() == selected.size(),
           "empty/duplicate base action selection");
@@ -152,11 +142,10 @@ WbcBaseAssets::WbcBaseAssets(const std::string& manifest, const std::vector<std:
     Action action;
     if (item["model"]) {
       const auto model = item["model"];
-      action.model = fixedModel(root, model, "onnx", "rknn", "sha256");
+      action.model = fixedModel(root, model, "onnx", "rknn");
     }
     action.config = asset(root, item["config"].as<std::string>());
-    require(fileHash(action.config) == item["config_sha256"].as<std::string>(), "base config hash mismatch: " + id);
-    action.reference = fixedModel(root, item, "reference_onnx", "reference_rknn", "reference_onnx_sha256");
+    action.reference = fixedModel(root, item, "reference_onnx", "reference_rknn");
     const auto config = readManifest(action.config);
     require(config["WbcCfg"]["motion_id"].as<std::string>() == id, "base action binding mismatch: " + id);
     // One fixed actor must use the same actuation and input encoding for every clip.

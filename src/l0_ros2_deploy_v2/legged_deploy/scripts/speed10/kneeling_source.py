@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 
 from inbetweener_data import leg_limits, rotation_matrix
@@ -31,7 +32,7 @@ def source_for_motion(profiles, motion):
     return raw, ENTRY_TICKS
 
 
-def complete_source_rise(plan, command, motion, profiles):
+def complete_source_rise(plan, command, motion, profiles, *, frame=-1):
     measured = plan.start
     if motion not in RISES or not .26 <= command[2] <= .345 or not .26 <= measured[2] <= .365:
         return plan, None
@@ -39,6 +40,19 @@ def complete_source_rise(plan, command, motion, profiles):
         return plan, None
     try:
         raw, entry_ticks = source_for_motion(profiles, motion)
+        if motion == 'L0_Approve_19_x2':
+            first, _ = rise_profile(profiles, motion)
+            offset = frame - first
+            # Follow the first part of the ascent if the original motion has already started it.
+            if 0 < offset <= 8 and np.max(np.abs(command[7:19] - raw[offset, 7:19])) < .06:
+                raw, entry_ticks = raw[offset:], 12
+        if motion == 'L0_Thanks_20':
+            front = Rotation.from_quat(measured[3:7], scalar_first=True).as_matrix()[:, 0]
+            pitch = np.arctan2(-front[2], np.linalg.norm(front[:2]))
+            if pitch > .28:
+                # Give the deep forward bow time to settle before the source lift.
+                raw = np.vstack((np.repeat(raw[:1], 12, axis=0), raw))
+                entry_ticks = max(entry_ticks, 18)
     except (OSError, ValueError, KeyError):
         return plan, None
     # The bowed variants reach a deeper pitch during the same kneeling phase.
@@ -110,4 +124,29 @@ def complete_source_rows(rows, source, standing):
     settle = ease(np.arange(1, 13) / 12.)[:, None]
     upper = np.vstack((upper, upper[-1] + settle * (standing[12:] - upper[-1])))
     corrected[:, 19:] = upper[np.minimum(np.arange(len(corrected)), len(upper) - 1)]
+    return corrected
+
+
+
+def smooth_anchored_rise(rows, sigma):
+    """Smooth the stance correction without shifting the foot anchor or truncating the rise."""
+    samples = rows.copy()
+    quaternion = samples[:, 3:7]
+    consecutive = (quaternion[1:] * quaternion[:-1]).sum(axis=1)
+    quaternion *= np.r_[1., np.cumprod(np.where(consecutive < 0., -1., 1.))][:, None]
+    ticks = np.arange(len(rows))
+    taper = ease(ticks / 4.) * ease((len(rows) - 1 - ticks) / 6.)
+    average = gaussian_filter1d(samples, sigma, axis=0, mode='nearest')
+    corrected = samples + taper[:, None] * (average - samples)
+    corrected[:, 3:7] /= np.linalg.norm(corrected[:, 3:7], axis=1, keepdims=True)
+
+    _, markers, clearance = sole_markers(corrected)
+    left_xy = markers[:, 0, :, :2].mean(axis=1)
+    sole = clearance.min(axis=2)
+    ground = sole[0, 0] + ease(ticks / 6.) * (np.clip(sole[0, 0], -.002, .002) - sole[0, 0])
+    lift = np.maximum(ground - sole[:, 0], -.002 - sole.min(axis=1))
+    corrected[:, :2] += left_xy[0] - left_xy
+    # Blend the floor projection to avoid abrupt changes as sole corners exchange contact.
+    corrected[:, 2] += .35 * lift + .65 * gaussian_filter1d(lift, 1.4, mode='nearest')
+    corrected[0] = rows[0]
     return corrected

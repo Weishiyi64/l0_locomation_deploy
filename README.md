@@ -1,6 +1,6 @@
 # L0 V5 软停止工作区
 
-这份源码整理自 2026 年 12 月 3 日真机使用的 STOP 工作区。默认回正模型为 **Speed10 RKNN FP16**，默认由独立的 **Sonic800 035000** 跟踪。四个下跪动作命中起身专项时，切到独立的 **Sonic800 73983**，回正结束交给 **AMP 1124**。原动作由所选播放包跟踪。
+这份源码基于 2026 年 12 月 3 日的真机 STOP 工作区，已同步 12 月 4 日的下跪修正和启动检查。回正模型为 **Speed10 RKNN FP16**，默认由独立的 **Sonic800 035000** 跟踪。四个下跪动作命中起身专项时，切到独立的 **Sonic800 73983**，回正结束交给 **AMP 1124**。原动作由所选播放包跟踪。
 
 上游版本为 `l0_v5-stop-workspace-20261127` 的 `67869ea6c9bb2270eaff349d9f744e7b72d47efa`。
 
@@ -26,14 +26,14 @@
 | Billie Jean 第 127–129、230–233 和 596–597 帧附近 | 识别低位切换或高踢后的快速落脚，规划期间冻结旧参考的未来帧。已离地的摆脚可用快速落地时序。 |
 | 彩盘舞第 138、140–145 帧 | 根据实测支撑和摆脚状态续接左脚摆动或加快低位落脚，减少再次离地。 |
 | Angry New 1 第 71–72 帧附近 | 快速向前俯身并下降时冻结旧动作参考的未来帧。规则按实测状态判断，也可作用于其他动作。 |
-| Approve 19 x2、Thanks 20、Excuse 7、bow 3 起身 | 以当前姿态接入原动作完整起身段，固定左支撑足并保持动作连续。Excuse 7 加短调整段，bow 3 的下肢起身时序向 Approve 19 对齐。命中专项用 73983 跟踪。 |
+| Approve 19 x2、Thanks 20、Excuse 7、bow 3 起身 | 以当前姿态接入原动作完整起身段，固定左支撑足并保持动作连续。Approve 19 x2 平滑右脚落地并接续当前起身进度。Thanks 20 深跪前倾时先稳足。Excuse 7 加短调整段，bow 3 的下肢起身时序向 Approve 19 对齐。命中专项用 73983 跟踪。 |
 | 大步距单步和已离地回收 | 直接回收时序从 **10 cm** 的适用位移开始评估。常规加速约 **1.2–3 倍**，保留起落和减速。已悬空快速落脚及蹲起恢复使用各自的时序条件。 |
 
 帧号便于定位当时的复验起点。动作专项由动作 ID 加实测姿态判断，其他多数分支按姿态、速度和几何条件判断。
 
 ## 模型与资产
 
-策略根目录为 `src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5/`。GitHub 提供源码和[板端资产校验表](deploy_config/STOP-SPEED15-ASSETS.json)。本地源码压缩包保留 STOP、AMP、两个独立 tracker 的模型、板端运行依赖，以及专项起身参考片段。原动作播放策略包另行安装。集成接口见[软停止集成交付](STOP-INTEGRATION.md)。
+策略根目录为 `src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5/`。GitHub 提供源码和[板端版本与资产清单](deploy_config/STOP-SPEED15-ASSETS.json)。本地源码压缩包保留 STOP、AMP、两个独立 tracker 的模型、板端运行依赖，以及专项起身参考片段。原动作播放策略包另行安装。集成接口见[软停止集成交付](STOP-INTEGRATION.md)。
 
 | 目录 | 功能 |
 | --- | --- |
@@ -47,13 +47,13 @@
 
 [STOP 控制与交接](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [RKNN 工作进程](src/l0_ros2_deploy_v2/legged_deploy/scripts/stop_speed15_worker.py) · [Speed10 Python 源码](src/l0_ros2_deploy_v2/legged_deploy/scripts/speed10/) · [启动配置](deploy_config/wbc-production.example.env)
 
-Speed10 Python 源码目录是板端资产内对应脚本的逐字节镜像。生产 worker 从策略目录加载脚本、足底几何及模型。更新 Python 逻辑时一并更新资产目录和校验清单。[校验脚本](deploy_config/check_stop_release.py)
+Speed10 Python 源码目录是板端资产内对应脚本的逐字节镜像。生产 worker 从策略目录加载脚本、足底几何及模型。更新 Python 逻辑时同步资产目录。启动与动作选择检查必须文件、格式和配置，运行时跳过 SHA‑256 比对。[资产检查](deploy_config/check_stop_release.py)
 
 ## RK3588 准备和离线检查
 
 建议将本地交付包解压到新的目录，例如 `/userdata/forlinx/stop_workspace`。保留设备对应的 HPM 配置，检查 ODIN aarch64 SDK 及相对符号链接。工作区需要 ROS 2 Humble，Speed10 worker 需要 Python 3.10 及以上、NumPy、SciPy 和板端 RKNNLite。worker 会将 RKNNLite 的实际 runtime 显式定位到工作区内的 RKNN 2.3.2。需要指定 Python 时设置 `L0_STOP_SPEED15_PYTHON`。
 
-以下命令校验资产、执行编译，并在安装相应播放包后检查启动配置。命令只进行离线准备。
+以下命令检查必需资产、执行编译，并在安装相应播放包后检查启动配置。命令只进行离线准备。
 
 ```bash
 python3 deploy_config/check_stop_release.py

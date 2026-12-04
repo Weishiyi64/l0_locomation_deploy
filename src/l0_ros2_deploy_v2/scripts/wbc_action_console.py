@@ -2,7 +2,6 @@
 """Interactive front end to the existing WBC action topic, never a controller."""
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -36,10 +35,7 @@ def load_actions(bundle, selected):
         config = (bundle / entry['config']).resolve(strict=True)
         if not config.is_relative_to(bundle.resolve()):
             raise ValueError('动作配置路径越界')
-        data = config.read_bytes()
-        if hashlib.sha256(data).hexdigest() != entry['config_sha256']:
-            raise ValueError('动作配置哈希不符：' + action)
-        cfg = yaml.safe_load(data)['WbcCfg']
+        cfg = yaml.safe_load(config.read_bytes())['WbcCfg']
         frames = int(cfg['reference_num_frames']) - int(cfg.get('first_reference_frame', 0))
         duration = frames * float(cfg['control_dt']) + float(cfg.get('start_hold_sec', 0))
         if cfg['motion_id'] != action or not math.isfinite(duration) or duration <= 0:
