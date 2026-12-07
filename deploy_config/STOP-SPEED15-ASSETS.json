@@ -2,7 +2,6 @@
   "upstream": "67869ea6c9bb2270eaff349d9f744e7b72d47efa",
   "decoder": "stop_speed15_fp16",
   "decoder_archive_sha256": "223f4179e3b527a0c51616e60d8bb9bf28d3784d61c949a05d992107011ee131",
-  "legacy": "stop_decoder_fp16",
   "amp": "l0_v5_amp_1124",
   "default_wbc": "wbc_base_sonic800_73983_20261124",
   "default_wbc_actions": 14,
@@ -11,8 +10,8 @@
     "actions": 226
   },
   "pending_board_conversion": [],
-  "decoder_version": "stop-speed10-20261204-kneeling-settle",
-  "stop_runtime_profile": "shared_continuous_and_kneeling_recovery",
+  "decoder_version": "stop-speed10-20261204-selective-repair",
+  "stop_runtime_profile": "sonic73983_kneeling_sonic035000_squat_forward_rise",
   "stop_tracking_wbc": "stop_tracker_sonic800_035000",
   "minimum_direct_return_m": 0.1,
   "policy_root": "src/l0_ros2_deploy_v2/legged_deploy/policy/l0_v5",
@@ -23,16 +22,27 @@
     "stop_tracker_sonic800_035000/model/actor.rknn": "eafaef1982abb1c3ebc0117e732a289d579935c837299210520bf29db6b374ff",
     "stop_tracker_sonic800_035000/rl_config.yaml": "80babada903a515c0167298b328eba9d1b41708e25b6add42a18e4b09e2110a5",
     "stop_tracker_sonic800_035000/model/actor.onnx": "cc320b24856937c7bf8e6f29997a6313ff04152426a3a6531e26977cd933de5a",
-    "stop_decoder_fp16/stop_decoder.rknn": "b0bbe560ebd91b1b245390fa20aa01a48479b67194c62d636ae9c4da187d1e10",
-    "stop_decoder_fp16/stand_reference.json": "af17af2c56349c78a2fc67227b7a093d9b741d58a9fd5fb9933afd42abe8cb1c",
     "stop_speed15_fp16/SHA256SUMS": "28b4c7e09529274297bc4f9c3ddde373dcf2e0f1dc56e63d1a19f405e86d2b71",
     "wbc_base_sonic800_73983_20261124/INSTALLATION.json": "6a8749ea8562842f9b18003f14a0dbbf7a242d9c3465040c60e14ee784e928b0",
     "wbc_base_soft_smresumeppo_20261120/INSTALLATION.json": "b62777a289adadcc85434a26601085d0faafb36de8a6384fd999f1f749b42d67",
     "stop_tracker_sonic800_73983/rl_config.yaml": "1960d8e62bed185a7d7390f918156767f9f2a983477d09e405eff91555cc0b59",
     "stop_tracker_sonic800_73983/model/actor.rknn": "b539e3f4a924f55fd4a5b6b8a2a27f50abb6e3cf4e0dad52c0872c5498570d14",
-    "stop_tracker_sonic800_73983/model/actor.onnx": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c"
+    "stop_tracker_sonic800_73983/model/actor.onnx": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c",
+    "stop_speed15_fp16/enhanced/scripts/upright_stop/rise_balance.py": "bdbb19e6186cf2343ceb608a60c52354154b6416eddea248983c6047d0f18204",
+    "stop_speed15_fp16/enhanced/scripts/upright_stop/dynamic_stop_rknn.py": "8c5f2f00505ac4c972dc0f9806f22fbf174271bef956f1c880a54eee6736350f"
   },
   "kneeling_tracking_wbc": "stop_tracker_sonic800_73983",
-  "board_controller_sha256": "55108ae4d3c35f2645f73afda32c8dc47913d9ab57aa8c609e366b2ec4c3eca8",
-  "runtime_asset_check": "paths-and-formats"
+  "runtime_asset_check": "paths-and-formats",
+  "rise_balance": "Approve 19 x2 source rise. Deep squats retain weight transfer and shorten the extension phase if not already accelerated.",
+  "new_deep_squat_speed": {
+    "default": 1.5,
+    "L0_sad_1": 1.45,
+    "L0_fear_7_A": 1.8
+  },
+  "selective_repair": {
+    "default": "active",
+    "minimum_special_probability": 0.05,
+    "scope": "existing action adjustments",
+    "board_model": "stop_speed15_fp16/selective_repair/selector.rknn"
+  }
 }

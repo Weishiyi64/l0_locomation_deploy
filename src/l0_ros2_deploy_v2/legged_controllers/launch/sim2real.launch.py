@@ -76,7 +76,7 @@ def generate_launch_description():
         DeclareLaunchArgument('wbc_lora_bundle', default_value='wbc_base_sonic800_73983_20261124'),
         DeclareLaunchArgument('wbc_mode', default_value='auto'),
         DeclareLaunchArgument('wbc_policies', default_value='[]'),
-        DeclareLaunchArgument('stop_decoder', default_value='speed15', choices=['speed15', 'v2000']),
+        DeclareLaunchArgument('stop_decoder', default_value='speed15', choices=['speed15']),
         DeclareLaunchArgument('wbc_enabled', default_value='true'),
         DeclareLaunchArgument('txt2motion_enabled', default_value='false'),
         DeclareLaunchArgument('bag_enabled', default_value='false'),
@@ -104,7 +104,6 @@ def generate_launch_description():
         package='legged_controllers',
         executable='sequential_launch_real.sh',
         name='sequential_launcher_real',
-        additional_env={'L0_STOP_DECODER': LaunchConfiguration('stop_decoder')},
         arguments=[
             robot_type,
             bag_enabled,

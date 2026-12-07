@@ -1,0 +1,47 @@
+{
+  "policy": "Sonic800 035000",
+  "mode": [
+    "standing-foot landing",
+    "deep squat rise"
+  ],
+  "outputs": [
+    "segment speed factor",
+    "settling-reference frames"
+  ],
+  "coefficients": [
+    [
+      2.0,
+      7.0
+    ],
+    [
+      2.5999999046325684,
+      18.0
+    ]
+  ],
+  "rknn_fp16": [
+    [
+      [
+        2.0,
+        7.0
+      ]
+    ],
+    [
+      [
+        2.599609375,
+        18.0
+      ]
+    ]
+  ],
+  "validation": {
+    "billie": {
+      "results": 9,
+      "max_wbc_tilt": 8.75,
+      "trials_sha256": "322ab3d14ee3e7e9772167dd0face7afc357747f519ace46a860ea872c879cd2"
+    },
+    "excuse": {
+      "results": 8,
+      "max_wbc_tilt": 28.9,
+      "trials_sha256": "06efcd78d06e2f3fecebf4878cfb5af7e0fdcc93274b882359ec75709bfba140"
+    }
+  }
+}

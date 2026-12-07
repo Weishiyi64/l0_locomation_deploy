@@ -1,0 +1,155 @@
+{
+  "state_names": [
+    "pelvis_vx_mps",
+    "pelvis_vy_mps",
+    "pelvis_vz_mps",
+    "pelvis_wx_radps",
+    "pelvis_wy_radps",
+    "pelvis_wz_radps",
+    "left_load_bw",
+    "right_load_bw",
+    "left_contact",
+    "right_contact",
+    "velocity_confidence",
+    "load_valid",
+    "contact_confidence",
+    "support_left",
+    "support_right"
+  ],
+  "interval_s": 0.02,
+  "load_policy": "omit unless calibrated and time aligned",
+  "adapter_sha256": "4a21312fab7cb372ceef4d6c9586d619bca10fc2115ba7431c199612eae58145",
+  "baseline_sha256": "57621974a1d2c100d4cf0ccacaa726dd612d7934969c60b13fc94c121da1f35d",
+  "split_cores": {
+    "endpoints": [
+      [
+        "first",
+        "last",
+        "state"
+      ],
+      [
+        "memory",
+        "logits",
+        "phases",
+        "context"
+      ]
+    ],
+    "motion": [
+      [
+        "queries",
+        "memory",
+        "key_bias",
+        "context"
+      ],
+      [
+        "delta"
+      ]
+    ]
+  },
+  "routing": {
+    "initial_default": "baseline",
+    "wide_lateral_bypass": {
+      "min_lateral_m": 0.42,
+      "max_fore_to_lateral": 0.5,
+      "max_xy_speed_m_s": 0.1,
+      "prefer_lateral_goal": true
+    },
+    "swing_clearance_rejection": {
+      "min_reference_lift_m": 0.012,
+      "min_airborne_horizontal_fraction": 0.35,
+      "min_baseline_swing_m": 0.08
+    },
+    "max_entry_angular_speed_rad_s": 3.5,
+    "preparation_boundary": {
+      "standard_swing_clearance_m": 0.019,
+      "experimental_swing_clearance_m": 0.03,
+      "support_clearance_m": 0.019,
+      "experimental_argument": "relaxed_preparation_boundary",
+      "experimental_default": false
+    },
+    "short_lateral_preparation": true,
+    "settled_gate_joint_error_rad": 0.34,
+    "standard_gate_joint_error_rad": 0.28,
+    "gate_consecutive_ticks": 3,
+    "maximum_wait_s": 0.32,
+    "standard_swing_speed_limit_m_s": 0.14,
+    "braking_profile": {
+      "model_file": "braking-profile.npz",
+      "path": "dynamic_braking",
+      "swing_speed_limit_m_s": 0.3,
+      "consecutive_ticks": 1,
+      "maximum_wait_s": 0.32,
+      "matching": "support, initial pose, support-aligned AMP goal and measured motion"
+    },
+    "airborne_timing": {
+      "core": "airborne-timing.rknn",
+      "input": [
+        "support_direction_lateral_velocity_m_s",
+        "remaining_lateral_return_m",
+        "swing_sole_clearance_m"
+      ],
+      "output": "swing_speed_factor",
+      "path": "airborne_fast",
+      "swing_gate": false,
+      "scope": "already airborne with large lateral momentum and planted support"
+    },
+    "direct_return_timing": {
+      "core": "wide-timing.rknn",
+      "candidate_path": "wide_fast",
+      "minimum_endpoint_travel_m": 0.1,
+      "input": [
+        "start_stance_width_m",
+        "remaining_sole_xy_return_m",
+        "reference_10_90_s"
+      ],
+      "factor_range": [
+        1.2,
+        3.0
+      ],
+      "factor_increment": 0.05,
+      "training": "local timing regression calibrated from paired Sonic replay",
+      "playback": "use the returned stages and gate limits if the source route was gated",
+      "learned_core_minimum_endpoint_travel_m": 0.15,
+      "fallback_factor_by_duration": {
+        "reference_10_90_s": [
+          0.16,
+          0.2,
+          0.4,
+          0.7
+        ],
+        "factor": [
+          1.2,
+          1.35,
+          2.0,
+          2.6
+        ]
+      },
+      "screen_by_previous_tracking_metrics": false
+    },
+    "sonic035000_braking": {
+      "asset": "braking-profile-sonic035000.npz",
+      "controller_motion": "L0_box_1_A",
+      "speed_limit_m_s": 0.3,
+      "ready_ticks": 1
+    }
+  },
+  "routing_policy": "taiji-adapter-with-measured-braking-profile",
+  "input_contract": {
+    "command_layout": "pelvis XYZ in m, root WXYZ, 21 absolute WBC joint angles in rad",
+    "gyro": "body XYZ in rad/s",
+    "imu": "WXYZ",
+    "joint_velocities": "21 WBC order in rad/s",
+    "reference_offsets": [
+      -8,
+      -4,
+      -2,
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "reference_start": "separate initial 28D row",
+    "returned_lower_layout": "XYZ, first two rows of rotation matrix, 12 absolute leg angles"
+  }
+}

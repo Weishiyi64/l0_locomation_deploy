@@ -692,7 +692,7 @@ void RLWbc::prepareCallback(const std::shared_ptr<robot_interfaces::srv::Control
       response->message = "no matching active WBC execution";
       return;
     }
-    if (!stop_speed15_ && !stop_decoder_) {
+    if (!stop_speed15_) {
       response->message = "soft STOP unavailable; active WBC motion will complete normally";
       return;
     }

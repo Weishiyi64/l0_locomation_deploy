@@ -1,13 +1,12 @@
 #include "rl_controller_wbc.h"
+#include "stop_delivery_specials.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 namespace {
 // Leave room for Speed10 RKNN, reply decoding, and a WBC tick to consume the plan.
 constexpr double kSpeed10PlanWindowSeconds = .22;
-constexpr double kV2000PlanWindowSeconds = .12;
 constexpr double kStopWindowSeconds = 8.;
 constexpr double kGateWindowSeconds = .32;
 constexpr double kExtendedGateWindowSeconds = .48;
@@ -56,36 +55,16 @@ void RLWbc::initializeSoftStop() {
   }
   try {
     stop_kneeling_actor_=load_tracker("73983");
-    RCLCPP_INFO(node_->get_logger(),"Soft STOP kneeling rise tracking actor: Sonic800 73983");
+    RCLCPP_INFO(node_->get_logger(),"Soft STOP kneeling and deep squat rise tracking actor: Sonic800 73983");
   } catch (const std::exception& e) {
     RCLCPP_ERROR(node_->get_logger(),"Sonic800 73983 kneeling STOP tracker unavailable (%s)",e.what());
   }
-  const char* selected = std::getenv("L0_STOP_DECODER");
-  if (!selected || std::string(selected) != "v2000") {
-    try {
-      stop_speed15_=std::make_shared<StopSpeed15>(root+"stop_speed15_fp16",joint_names_);
-      RCLCPP_INFO(node_->get_logger(),"Soft STOP Speed10 RKNN FP16 enabled with shared recovery");
-    } catch (const std::exception& e) {
-      RCLCPP_ERROR(node_->get_logger(),
-                   "Speed10 soft STOP unavailable; WBC motions will run to normal completion (%s)",e.what());
-    }
-    return;
-  }
   try {
-    const std::string path=root+"stop_decoder_fp16/";
-    auto model=std::make_shared<StopReferenceFp16>(path+"stop_decoder.rknn",
-                                                   path+"stand_reference.json",joint_names_);
-    StopReferenceFp16::Row row{};
-    row[2] = .45;
-    row[3] = 1.;
-    const auto& stand = model->standingJoints();
-    std::copy(stand.begin(),stand.end(),row.begin()+7);
-    if (model->plan({row,row,row},true).rows.empty())
-      throw std::runtime_error("no v2000 warmup rows");
-    stop_decoder_ = std::move(model);
-    RCLCPP_INFO(node_->get_logger(),"Soft STOP v2000 RKNN FP16 decoder preloaded and warmed");
+    stop_speed15_=std::make_shared<StopSpeed15>(root+"stop_speed15_fp16",joint_names_);
+    RCLCPP_INFO(node_->get_logger(),"Soft STOP Speed10 RKNN FP16 enabled with shared recovery");
   } catch (const std::exception& e) {
-    RCLCPP_WARN(node_->get_logger(),"v2000 soft STOP unavailable; WBC motions will run to normal completion (%s)",e.what());
+    RCLCPP_ERROR(node_->get_logger(),
+                 "Speed10 soft STOP unavailable; WBC motions will run to normal completion (%s)",e.what());
   }
 }
 
@@ -157,7 +136,7 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
     stop_anchor_ = std::min(current_->reference_num_frames_-1,
         current_->first_reference_frame_ + static_cast<int>(
             std::max(0.,elapsed-current_->start_hold_sec_)/current_->control_dt_));
-    if (!stop_speed15_ && !stop_decoder_) { resume_wbc("decoder unavailable"); return; }
+    if (!stop_speed15_) { resume_wbc("decoder unavailable"); return; }
     try {
       if (stop_future_.valid()) {
         if (stop_future_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) {
@@ -176,63 +155,24 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
       StopReferenceFp16::Entry entry{};
       for (int slot=0;slot<3;++slot)
         entry[slot]=packStopReference(inferReferenceFrame(stop_anchor_+slot-1));
-      const double dx=entry[2][0]-entry[0][0];
-      const double dy=entry[2][1]-entry[0][1];
-      const double dz=entry[2][2]-entry[0][2];
-      const bool box_braking=current_->motion_id_=="L0_box_1_A";
-      const bool box_lateral_transfer=box_braking && -state.projected_gravity[2]>.9945219f &&
-          std::abs(dx)<.003 &&
-          std::abs(dy)>.004 && std::abs(dy)<.009 && std::abs(dz)<.003;
-      const bool fast_forward_lean=entry[1][2]>.405 && dz<-.006 && std::hypot(dx,dy)<.018 &&
-          state.projected_gravity[0]>.12f && state.angular_velocity[1]>2.5f;
+      const stop_delivery::Specials specials(current_->motion_id_,stop_anchor_);
       const double left_knee=state.joint_position[3]+current_->default_joint_positions_[3];
       const double right_knee=state.joint_position[9]+current_->default_joint_positions_[9];
-      const bool high_kick_transfer=current_->motion_id_=="L0_billiejean_D" &&
-          entry[1][2]>.445 && -state.projected_gravity[2]>.98f && std::hypot(dx,dy)<.018 &&
-          std::min(left_knee,right_knee)<.52 && std::max(left_knee,right_knee)>2.10;
-      const bool dance_foot_transition=current_->motion_id_=="L0_caipanwu_A" &&
-          ((stop_anchor_>=97 && stop_anchor_<=105) ||
-           (stop_anchor_>=135 && stop_anchor_<=136) ||
-           (stop_anchor_>=140 && stop_anchor_<=145) ||
-           (stop_anchor_>=188 && stop_anchor_<=190) ||
-           (stop_anchor_>=554 && stop_anchor_<=556));
-      const bool box_early_transfer=box_braking && stop_anchor_>=54 && stop_anchor_<=58;
-      const auto& angular=state.angular_velocity;
-      const auto angular_sq=angular[0]*angular[0]+angular[1]*angular[1]+angular[2]*angular[2];
-      const bool box_late_swing=box_braking && stop_anchor_==511 &&
-          angular_sq>=2.5*2.5 && angular_sq<=3.5*3.5 &&
-          left_knee>=.50 && left_knee<=1.00 && right_knee>=1.15 && right_knee<=1.75;
-      const bool billie_low_transition=current_->motion_id_=="L0_billiejean_D" &&
-          ((stop_anchor_>=127 && stop_anchor_<=129) || (stop_anchor_>=230 && stop_anchor_<=233));
-      // The old action's lookahead would keep driving these movements while
-      // the planner holds the anchor. Keep past history and hold future poses.
-      stop_freeze_preview_=stop_speed15_ &&
-          (box_lateral_transfer || fast_forward_lean || high_kick_transfer || dance_foot_transition ||
-           box_early_transfer || box_late_swing || billie_low_transition);
+      const bool box_braking=specials.boxBraking();
+      stop_freeze_preview_=specials.freezePreview(
+          entry,state.projected_gravity,state.angular_velocity,left_knee,right_knee);
       bool stationary=-state.projected_gravity[2]>.985;
       for (const auto omega : state.angular_velocity) stationary &= std::abs(omega)<.25f;
-      const auto& stand=stop_speed15_ ? stop_speed15_->standingJoints() : stop_decoder_->standingJoints();
+      const auto& stand=stop_speed15_->standingJoints();
       for (int j=0;j<12;++j)
         stationary &= std::abs(state.joint_velocity[j])<.20f &&
             std::abs(state.joint_position[j]+current_->default_joint_positions_[j]-stand[j])<=.12 &&
             std::abs(entry[1][7+j]-stand[j])<=.12 && std::abs(entry[2][7+j]-entry[0][7+j])<=.0008;
       stop_plan_started_=now;
-      if (stop_speed15_) {
-        stop_future_=std::async(std::launch::async,[decoder=stop_speed15_,entry,packet=observation(),
-            stationary,box_braking,motion_id=current_->motion_id_,reference_frame=stop_anchor_] {
-          return decoder->plan(entry,packet,stationary,box_braking,motion_id,reference_frame);
-        });
-      } else {
-        const auto& id=current_->motion_id_;
-        const bool kneeling=(id=="L0_Approve_19_x2" || id=="L0_Thanks_20" ||
-                             id=="L0_Excuse_7" || id=="L0_bow_3") &&
-            entry[1][2]<.435 && std::max(entry[1][10],entry[1][16])>1.10;
-        stop_future_=std::async(std::launch::async,[decoder=stop_decoder_,entry,stationary,kneeling] {
-          auto plan=decoder->plan(entry,stationary);
-          plan.kneeling_tracker=kneeling;
-          return plan;
-        });
-      }
+      stop_future_=std::async(std::launch::async,[decoder=stop_speed15_,entry,packet=observation(),
+          stationary,box_braking,motion_id=current_->motion_id_,reference_frame=stop_anchor_] {
+        return decoder->plan(entry,packet,stationary,box_braking,motion_id,reference_frame);
+      });
       RCLCPP_INFO(node_->get_logger(),"Soft STOP request=%s reference=%d stationary=%d",
                   posCmd_.source_id.c_str(),stop_anchor_,stationary);
     } catch (const std::exception& error) {
@@ -244,7 +184,7 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
 
   if (stop_rows_.empty()) {
     const double seconds=std::chrono::duration<double>(now-stop_plan_started_).count();
-    const double window=stop_speed15_ ? kSpeed10PlanWindowSeconds : kV2000PlanWindowSeconds;
+    const double window=kSpeed10PlanWindowSeconds;
     if (!stop_future_.valid()) {
       resume_wbc("planning unavailable");
       return;
@@ -266,7 +206,8 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
         return;
       }
       if (plan.rows.empty()) throw std::runtime_error("empty STOP output");
-      const auto* tracker=plan.kneeling_tracker ? stop_kneeling_actor_.get() : stop_actor_.get();
+      const bool rise_tracker=plan.kneeling_tracker;
+      const auto* tracker=rise_tracker ? stop_kneeling_actor_.get() : stop_actor_.get();
       if (!stopActorCompatible(*current_,tracker)) {
         resume_wbc("selected STOP tracker unavailable or incompatible");
         return;
@@ -275,14 +216,14 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
       active_stop_actor_=tracker;
       stop_boundary_=plan.boundary;
       stop_support_=plan.support_side;
-      const bool yoga_gate=stop_boundary_>=0 && current_->motion_id_=="L0_yoga_X";
+      const bool yoga_gate=stop_boundary_>=0 && stop_delivery::Specials(current_->motion_id_,stop_anchor_).yogaGate();
       stop_gate_speed_=yoga_gate ? .30 : plan.gate_speed;
       stop_gate_ticks_=yoga_gate ? 1 : plan.gate_ticks;
       stop_gate_released_=stop_boundary_<0;
-      stop_tick_=stop_speed15_ ? 0 : std::min<std::size_t>(1,stop_rows_.size()-1);
+      stop_tick_=0;
       RCLCPP_INFO(node_->get_logger(),"Soft STOP accepted %zu frames, path=%s, speed=%.2fx, gate=%d, ready=%.2f ms, tracker=Sonic800 %s%s",
                   stop_rows_.size(),plan.path.c_str(),plan.timing_factor,stop_boundary_,seconds*1000.,
-                  plan.kneeling_tracker ? "73983" : "035000",
+                  rise_tracker ? "73983" : "035000",
                   yoga_gate ? ", yoga swing gate" : "");
     } catch (const std::exception& error) {
       RCLCPP_WARN(node_->get_logger(),"Soft STOP planner failed (%s)",error.what());
@@ -297,8 +238,8 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
   }
   if (stop_gate_released_ || stop_boundary_!=static_cast<int>(stop_tick_)) return;
   if (stop_gate_started_==SteadyClock::time_point{}) stop_gate_started_=now;
-  // The long Box transfer has a holdable pause and may settle later than the short preparation.
-  const bool long_box_transfer=current_->motion_id_=="L0_box_1_A" && stop_boundary_>=24;
+  const stop_delivery::Specials specials(current_->motion_id_,stop_anchor_);
+  const bool long_box_transfer=specials.extendTransfer(stop_boundary_);
   const double waited=std::chrono::duration<double>(now-stop_gate_started_).count();
   try {
     // Consume the last fresh reply before expiring the window that admitted its sample.
@@ -328,7 +269,7 @@ void RLWbc::updateSoftStop(double& elapsed, const RobotFrame& state,
     stop_gate_stamp_=stamp;
     stop_gate_sampled_=now;
     const auto boundary=stop_rows_[stop_boundary_];
-    const bool yoga_gate=current_->motion_id_=="L0_yoga_X";
+    const bool yoga_gate=specials.yogaGate();
     const bool allow_unloaded_swing=!yoga_gate && now-stop_gate_started_>=kUnloadedSwingGrace;
     const bool allow_settled_mismatch=!yoga_gate && waited>=kGateWindowSeconds;
     stop_gate_future_=std::async(std::launch::async,[decoder=stop_speed15_,data=observation(),

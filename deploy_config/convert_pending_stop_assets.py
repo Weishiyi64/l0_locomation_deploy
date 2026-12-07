@@ -1,4 +1,4 @@
-"""Convert staged AMP, legacy STOP and the standalone STOP tracker for RK3588."""
+"""Convert staged AMP and the standalone STOP tracker for RK3588."""
 import argparse
 import hashlib
 import importlib.metadata
@@ -54,7 +54,7 @@ def update_sonic_manifest(bundle, runner):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('asset',nargs='?',default='all',choices=['all','amp','v2000','sonic035000'])
+    p.add_argument('asset',nargs='?',default='all',choices=['all','amp','sonic035000'])
     a=p.parse_args()
     if platform.system()!='Linux' or platform.machine()!='aarch64':
         p.error('Run on the RK3588 board with the matching RKNN Toolkit2 environment')
@@ -66,9 +66,6 @@ def main():
     runner=folder/'convert_stop_rknn_fp16.py'
     if a.asset in ('all','amp'):
         src=root/'l0_v5_amp_1124'/'policy.onnx'
-        convert(src,src.with_suffix('.rknn'),runner)
-    if a.asset in ('all','v2000'):
-        src=root/'stop_decoder_fp16'/'stop_decoder.onnx'
         convert(src,src.with_suffix('.rknn'),runner)
     if a.asset in ('all','sonic035000'):
         update_sonic_manifest(root/'stop_tracker_sonic800_035000',runner)

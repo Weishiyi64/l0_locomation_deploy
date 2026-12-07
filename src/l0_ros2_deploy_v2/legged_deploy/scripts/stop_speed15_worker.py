@@ -21,7 +21,13 @@ from dynamic_stop_rknn import RK3588DynamicStop
 from inbetweener_data import rotation_matrix
 from kneeling_source import complete_source_rise, complete_source_rows, smooth_anchored_rise
 from motion_recovery import RISES, box_stance_transfer, original_rise, pin_stance_sole
+from rise_balance import accelerate_squat_rise, balance_rise, deep_squat_recovery
 from stop_dynamic_host import board_observation, ready_for_swing
+
+
+SQUAT_RISE_SPEED = 1.5
+SQUAT_RISE_SPEED_BY_MOTION = {'L0_sad_1': 1.45, 'L0_fear_7_A': 1.8}
+DEEP_SQUAT_PITCH_LIMIT = frozenset(('L0_sad_1','L0_fear_7_A','L0_crouch'))
 
 
 def compose(plan, entry, standing, stationary):
@@ -59,7 +65,9 @@ def request(model, standing, msg):
         box_late_swing=motion_id=='L0_box_1_A' and frame==511
         plan=model.predict(entry[1],imu,gyro,joints,velocity,enable_candidate=True,
                            allow_box_braking=box_braking is True,low_landing=low_landing,
-                           dance_swing=dance_swing,box_late_swing=box_late_swing)
+                           dance_swing=dance_swing,box_late_swing=box_late_swing,
+                           limit_squat_pitch=motion_id in DEEP_SQUAT_PITCH_LIMIT,
+                           prepare_fast_squat=motion_id not in RISES)
         profiles=root/'enhanced/original-rises.npz'
         rise,source=complete_source_rise(plan,entry[1],motion_id,profiles,frame=frame)
         rows=None if source is None else complete_source_rows(compose(rise,entry,standing,bool(stationary)),
@@ -76,6 +84,8 @@ def request(model, standing, msg):
         if motion_id=='L0_Approve_19_x2' and plan.path in ('complete_source_rise','original_kneel_rise'):
             sigma=2.2 if plan.path=='complete_source_rise' else 1.8
             rows=smooth_anchored_rise(rows,sigma)
+            if plan.path=='complete_source_rise':
+                rows=balance_rise(rows,kneeling=True)
         elif motion_id=='L0_Thanks_20' and plan.path=='complete_source_rise':
             rows=smooth_anchored_rise(rows,1.4)
         if plan.path=='box511_stance_recovery':
@@ -84,10 +94,20 @@ def request(model, standing, msg):
             plan.path in ('complete_source_rise','original_kneel_rise','kneel_supported_recovery')
             or (entry[1,2]<.435 and max(entry[1,10],entry[1,16])>1.10))
         stage=-1 if plan.stages is None else int(plan.stages[0])
-        return dict(rows=rows.tolist(), lower_frames=len(plan.lower)+1, boundary=stage,
+        path=plan.path
+        lower_frames=len(plan.lower)+1
+        timing_factor=plan.timing_factor
+        if not kneeling_tracker and deep_squat_recovery(rows,path,stage):
+            descending=entry[2,2]-entry[0,2] < -.0036
+            rows=balance_rise(rows,kneeling=False,descending=descending)
+            if timing_factor==1. and stage<0:
+                speed=SQUAT_RISE_SPEED_BY_MOTION.get(motion_id,SQUAT_RISE_SPEED)
+                rows,lower_frames,timing_factor=accelerate_squat_rise(rows,lower_frames,speed)
+            path='deep_squat_rise'
+        return dict(rows=rows.tolist(), lower_frames=lower_frames, boundary=stage,
                     support=-1 if plan.support is None else int(plan.support),
                     gate_speed=plan.swing_speed_limit, gate_ticks=plan.swing_ready_ticks,
-                    path=plan.path, timing_factor=plan.timing_factor, kneeling_tracker=bool(kneeling_tracker))
+                    path=path, timing_factor=timing_factor, kneeling_tracker=bool(kneeling_tracker))
     if msg[0]=='gate':
         _,command,imu,gyro,joints,velocity,boundary,side,limit,yoga_gate,*options=msg
         if len(options)>2:
@@ -106,6 +126,7 @@ def send(data):
 
 def main():
     model=None
+    selector_engine=None
     try:
         from rknnlite.api.rknn_runtime import RKNNRuntime
 
@@ -127,17 +148,33 @@ def main():
             for case in ('real-018','real-014'):
                 x=fixtures[case]
                 model.predict(x[:28],x[28:32],x[32:35],x[35:56],x[56:77],enable_candidate=True)
+        repair=None
+        repair_mode=os.getenv('L0_STOP_SELECTIVE_REPAIR','active')
+        if repair_mode in ('shadow','active'):
+            try:
+                from stop_repair_policy import from_rknn
+                repair,selector_engine=from_rknn(root/'selective_repair',repair_mode,
+                    lambda event:print('Speed10 selective repair '+json.dumps(event),file=sys.stderr,flush=True))
+            except (OSError,RuntimeError,ValueError,ImportError) as error:
+                print(f'Speed10 repair unavailable, using delivered STOP: {error}',file=sys.stderr,flush=True)
         send({'ok':True})
         for row in sys.stdin:
             try:
                 if len(row)>8192:
                     raise ValueError('Oversized Speed15 request')
-                send(dict(ok=True,**request(model,standing,json.loads(row))))
+                message=json.loads(row)
+                if repair is None:
+                    result=request(model,standing,message)
+                else:
+                    result=repair.request(request,model,standing,message)
+                send(dict(ok=True,**result))
             except Exception as exc:
                 send(dict(ok=False,error=str(exc)[:400]))
     except Exception as exc:
         send(dict(ok=False,error=str(exc)[:400]))
     finally:
+        if selector_engine is not None:
+            selector_engine.release()
         if model is not None:
             model.close()
 

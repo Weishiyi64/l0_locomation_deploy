@@ -101,7 +101,6 @@ class RLWbc : public BaseRLController {
   static StopReferenceFp16::Row packStopReference(const ReferenceFrame& frame);
   void rememberStopReference(const ReferenceFrame& frame);
   void resetSoftStop();
-  std::shared_ptr<StopReferenceFp16> stop_decoder_;
   std::shared_ptr<StopSpeed15> stop_speed15_;
   std::unique_ptr<Motion> stop_actor_;
   std::unique_ptr<Motion> stop_kneeling_actor_;

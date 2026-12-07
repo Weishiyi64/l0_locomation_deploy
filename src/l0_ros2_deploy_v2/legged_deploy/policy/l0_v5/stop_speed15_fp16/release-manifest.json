@@ -1,0 +1,326 @@
+{
+  "version": "stop-speed10-20261203-035000-recovery",
+  "device": "RK3588",
+  "precision": "FP16",
+  "enable_candidate_default": false,
+  "models": {
+    "baseline": [
+      {
+        "path": "baseline/endpoints.rknn",
+        "sha256": "f946959b2fb2728c78dd05ab279cbd7166f8f19f03f1148c46bdd351641140bb"
+      },
+      {
+        "path": "baseline/motion.rknn",
+        "sha256": "cb7e5a2c8664a2c52358c7108c3a5398c97551845d7460be5632e50bd8b41271"
+      }
+    ],
+    "dynamic": [
+      {
+        "path": "enhanced/endpoints.rknn",
+        "sha256": "381199ed1518a0c447fb533545fa4de70ed8d12b9ab7bcea9824c9480d7a9fd8"
+      },
+      {
+        "path": "enhanced/motion.rknn",
+        "sha256": "6c20faf946d9510e9969ae14743669a3042c4aa43a0505c06fb77f7987b3cbe7"
+      }
+    ],
+    "airborne_timing": [
+      {
+        "path": "enhanced/airborne-timing.rknn",
+        "sha256": "f1fe95cc404af6587cb54fd795294cada6cf28c225b88c45f10727f6efaf29d5"
+      }
+    ],
+    "direct_return_timing": [
+      {
+        "path": "enhanced/wide-timing.rknn",
+        "sha256": "57979680b84acc17d91c002d74b432a972fa46c5f4ce6e3f0dcacc5eeec734be"
+      }
+    ],
+    "sonic035000_recovery_timing": [
+      {
+        "path": "enhanced/recovery-timing.rknn",
+        "sha256": "015cbdf48d2902f96c22ff2c3edefebc743705c352e679d5dfec32c6e160e8a5"
+      }
+    ]
+  },
+  "host_entry": "enhanced/scripts/upright_stop/dynamic_stop_rknn.py",
+  "playback": "enhanced/scripts/upright_stop/stop_dynamic_host.py",
+  "observation_and_gate_schema": "enhanced/abi.json",
+  "board_self_test": "check_dynamic_stop_board.py",
+  "braking_profile": "enhanced/braking-profile.npz",
+  "control_dt_s": 0.02,
+  "direct_return_distance_min_m": 0.1,
+  "speed_factor_min": 1.2,
+  "speed_factor_max": 3.0,
+  "board_verification": "PC RKNN Toolkit2 FP16 simulation and Sonic closure; on-device timing and controller integration pending",
+  "benchmark": {
+    "fixed": 111,
+    "supplemental": 18,
+    "replayed": 129,
+    "revised": 31,
+    "scores": {
+      "old": {
+        "stable": 129,
+        "instability": 0,
+        "routes": {
+          "qualified": 125,
+          "timeout": 4
+        },
+        "returns": 66,
+        "accelerated": 35,
+        "strict": 47,
+        "swing_repeated": 2,
+        "low_air_fraction": 16,
+        "low_clearance": 9,
+        "support_shift": 4
+      },
+      "old_sonic35000": {
+        "stable": 129,
+        "instability": 0,
+        "routes": {
+          "qualified": 126,
+          "timeout": 3
+        },
+        "returns": 66,
+        "accelerated": 35,
+        "strict": 37,
+        "swing_repeated": 12,
+        "low_air_fraction": 19,
+        "low_clearance": 6,
+        "support_shift": 6
+      },
+      "final": {
+        "stable": 129,
+        "instability": 0,
+        "routes": {
+          "qualified": 125,
+          "timeout": 4
+        },
+        "returns": 66,
+        "accelerated": 66,
+        "strict": 46,
+        "swing_repeated": 3,
+        "low_air_fraction": 19,
+        "low_clearance": 11,
+        "support_shift": 6
+      },
+      "sonic35000": {
+        "stable": 129,
+        "instability": 0,
+        "routes": {
+          "qualified": 127,
+          "timeout": 2
+        },
+        "returns": 66,
+        "accelerated": 66,
+        "strict": 39,
+        "swing_repeated": 7,
+        "low_air_fraction": 21,
+        "low_clearance": 8,
+        "support_shift": 9
+      }
+    },
+    "fixed_scores": {
+      "old": {
+        "stable": 111,
+        "instability": 0,
+        "routes": {
+          "qualified": 107,
+          "timeout": 4
+        },
+        "returns": 50,
+        "accelerated": 28,
+        "strict": 35,
+        "swing_repeated": 2,
+        "low_air_fraction": 12,
+        "low_clearance": 9,
+        "support_shift": 4
+      },
+      "old_sonic35000": {
+        "stable": 111,
+        "instability": 0,
+        "routes": {
+          "qualified": 109,
+          "timeout": 2
+        },
+        "returns": 50,
+        "accelerated": 28,
+        "strict": 26,
+        "swing_repeated": 11,
+        "low_air_fraction": 17,
+        "low_clearance": 5,
+        "support_shift": 5
+      },
+      "final": {
+        "stable": 111,
+        "instability": 0,
+        "routes": {
+          "qualified": 107,
+          "timeout": 4
+        },
+        "returns": 50,
+        "accelerated": 50,
+        "strict": 35,
+        "swing_repeated": 3,
+        "low_air_fraction": 14,
+        "low_clearance": 11,
+        "support_shift": 5
+      },
+      "sonic35000": {
+        "stable": 111,
+        "instability": 0,
+        "routes": {
+          "qualified": 109,
+          "timeout": 2
+        },
+        "returns": 50,
+        "accelerated": 50,
+        "strict": 29,
+        "swing_repeated": 6,
+        "low_air_fraction": 17,
+        "low_clearance": 6,
+        "support_shift": 8
+      }
+    },
+    "supplemental_scores": {
+      "old": {
+        "stable": 18,
+        "instability": 0,
+        "routes": {
+          "qualified": 18
+        },
+        "returns": 16,
+        "accelerated": 7,
+        "strict": 12,
+        "swing_repeated": 0,
+        "low_air_fraction": 4,
+        "low_clearance": 0,
+        "support_shift": 0
+      },
+      "old_sonic35000": {
+        "stable": 18,
+        "instability": 0,
+        "routes": {
+          "qualified": 17,
+          "timeout": 1
+        },
+        "returns": 16,
+        "accelerated": 7,
+        "strict": 11,
+        "swing_repeated": 1,
+        "low_air_fraction": 2,
+        "low_clearance": 1,
+        "support_shift": 1
+      },
+      "final": {
+        "stable": 18,
+        "instability": 0,
+        "routes": {
+          "qualified": 18
+        },
+        "returns": 16,
+        "accelerated": 16,
+        "strict": 11,
+        "swing_repeated": 0,
+        "low_air_fraction": 5,
+        "low_clearance": 0,
+        "support_shift": 1
+      },
+      "sonic35000": {
+        "stable": 18,
+        "instability": 0,
+        "routes": {
+          "qualified": 18
+        },
+        "returns": 16,
+        "accelerated": 16,
+        "strict": 10,
+        "swing_repeated": 1,
+        "low_air_fraction": 4,
+        "low_clearance": 2,
+        "support_shift": 1
+      }
+    }
+  },
+  "sonic_035000_provenance": {
+    "iteration": 35000,
+    "checkpoint_sha256": "ca050df0e7cf2def447f01fbbcebe01454b0e2a34bb022c0fe034c075a7b2da3",
+    "checkpoint": "/home/luvbotic/下载/sonic800_035000.pt",
+    "actor_sha256": "cc320b24856937c7bf8e6f29997a6313ff04152426a3a6531e26977cd933de5a",
+    "template_sha256": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c",
+    "normalization": "checkpoint pi running means and variances",
+    "verified_template_against": "/home/luvbotic/下载/sonic800_73983.pt",
+    "weights": "pi",
+    "inputs": {
+      "policy": 399,
+      "command_short": 240
+    }
+  },
+  "decoder_baseline_checkpoint_sha256": "57621974a1d2c100d4cf0ccacaa726dd612d7934969c60b13fc94c121da1f35d",
+  "decoder_adapter_checkpoint_sha256": "4a21312fab7cb372ceef4d6c9586d619bca10fc2115ba7431c199612eae58145",
+  "fp16_weights_changed": false,
+  "source_release": "stop-speed15-20261202",
+  "speed_fallback": {
+    "reference_10_90_s": [
+      0.16,
+      0.2,
+      0.4,
+      0.7
+    ],
+    "factor": [
+      1.2,
+      1.35,
+      2.0,
+      2.6
+    ]
+  },
+  "sonic035000_box_braking": {
+    "action": "L0_box_1_A",
+    "selection": "Validated Sonic800 035000 actor and matched state, foot placement and AMP goal",
+    "asset": "enhanced/braking-profile-sonic035000.npz",
+    "route": "sonic035000_braking",
+    "timing_factor": 1.3,
+    "gate_speed_m_s": 0.3,
+    "ready_count": 1,
+    "unchanged_benchmark_cases": 128,
+    "native_entry_support_cm": 0.7575555700589531,
+    "pc_shared_snapshot_support_cm": 2.8054083439250426,
+    "pc_async_1_2_tick_support_cm": [
+      2.5869577070931373,
+      2.5531639250319507
+    ]
+  },
+  "sonic035000_recovery_timing": {
+    "calibration": "enhanced/recovery-timing.json",
+    "landing_factor": 2.0,
+    "squat_rise_factor": 2.6,
+    "conditional_on_active_wbc": "Sonic800 035000",
+    "verification": "Sonic800 035000 MuJoCo closed loop and RKNN Toolkit2 2.3.2 FP16 simulation",
+    "late_settled_gate_replay": "10 affected gate branches re-run after the full-frame sweep"
+  },
+  "sonic035000_full_frame_benchmark": {
+    "actions": 240,
+    "frames": 75709,
+    "routes": {
+      "reference_complete": 75709
+    },
+    "amp_settled_after_handoff": 75709,
+    "amp_stable_full_3s": 75663,
+    "amp_fall": 0,
+    "stagger_frames": 8,
+    "gate_retests": 10,
+    "gate_timeouts_before": 7,
+    "cpu_budget_frames": 24,
+    "isolated_cpu_max_ms": 20.717,
+    "timing_profiles": {
+      "landing_fast": {
+        "frames": 61,
+        "actions": 3
+      },
+      "squat_rise_fast": {
+        "frames": 1081,
+        "actions": 8
+      }
+    }
+  }
+}

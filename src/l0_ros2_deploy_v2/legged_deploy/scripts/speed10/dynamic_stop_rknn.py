@@ -183,7 +183,8 @@ class RK3588DynamicStop:
 
     def predict(self,command,imu_wxyz,gyroscope,joints,dq,*,enable_candidate=False,
                 relaxed_preparation_boundary=False,allow_box_braking=True,low_landing=False,
-                dance_swing=False,box_late_swing=False):
+                dance_swing=False,box_late_swing=False,limit_squat_pitch=False,
+                prepare_fast_squat=False):
         landing_side=None
         if enable_candidate and (low_landing or dance_swing):
             try:
@@ -254,10 +255,11 @@ class RK3588DynamicStop:
             timed=continue_dance_swing(planned,landing_side)
         else:
             timed=fast_low_landing(planned,landing_side)
-        return self._stabilize_kneeling_rise(timed,obs)
+        limit_pitch=limit_squat_pitch or (prepare_fast_squat and timed.timing_factor==1.)
+        return self._stabilize_kneeling_rise(timed,obs,limit_squat_pitch=limit_pitch)
 
     @staticmethod
-    def _stabilize_kneeling_rise(planned, obs):
+    def _stabilize_kneeling_rise(planned, obs, *, limit_squat_pitch=False):
         start, support, state = planned.start, planned.support, obs.state
         if (planned.path not in ('baseline','wide_fast') or planned.stages is not None or
                 support not in (0,1) or state[8+support]<=.5 or start[2]>=.345 or
@@ -271,7 +273,10 @@ class RK3588DynamicStop:
         # stance sole's XY, its clearance, and the original AMP endpoint.
         lower=planned.lower.copy()
         phase=np.minimum(np.arange(len(lower))/min(36,len(lower)-1),1.)
-        pitch=-np.deg2rad(20.)*np.sin(np.pi*phase)**2
+        # In these deep squats the full upright correction can move the
+        # center of mass behind the heel before the legs extend.
+        correction_degrees=8. if limit_squat_pitch else 20.
+        pitch=-np.deg2rad(correction_degrees)*np.sin(np.pi*phase)**2
         correction=Rotation.from_rotvec(np.c_[np.zeros_like(pitch),pitch,np.zeros_like(pitch)])
         lower[:,3:9]=(Rotation.from_matrix(rotation_matrix(lower))*correction).as_matrix()[:,:2].reshape(-1,6)
         _,reference,ref_clearance=sole_markers(planned.lower)

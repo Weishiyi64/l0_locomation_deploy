@@ -1,0 +1,24 @@
+{
+  "format": "wbc_rknn_conversion_v1",
+  "source_sha256": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c",
+  "rknn_sha256": "b539e3f4a924f55fd4a5b6b8a2a27f50abb6e3cf4e0dad52c0872c5498570d14",
+  "precision": "float16",
+  "do_quantization": false,
+  "toolkit_version": "2.3.2",
+  "rknn_config": {
+    "target_platform": "rk3588",
+    "float_dtype": "float16",
+    "disable_rules": [
+      "fuse_exnorm_add"
+    ]
+  },
+  "target_platform": "rk3588",
+  "converter_sha256": "851ec7b143152c108ce1b6e55734be2cf1c370b17afb6ee892c03f68cfa6b4c9",
+  "asset_helper_sha256": "5749ee45b96059bcdb76fac59c7de2f79e9cdc974e45a4370bcb264dc1edefce",
+  "verification_backend": "not_run",
+  "validation_status": "converted_pending_runtime",
+  "target": null,
+  "device_id": null,
+  "verification": null,
+  "max_abs_error": 0.05
+}

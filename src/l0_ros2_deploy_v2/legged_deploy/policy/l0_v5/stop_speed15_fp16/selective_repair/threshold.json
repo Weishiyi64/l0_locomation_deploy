@@ -1,0 +1,6 @@
+{
+  "minimum_special_probability": 0.05,
+  "features": 663,
+  "step": 100,
+  "validation_cutoff": 0.45
+}

@@ -1,6 +1,8 @@
 # L0 V5 软停止工作区
 
-这份源码基于 2026 年 12 月 3 日的真机 STOP 工作区，已同步 12 月 4 日的下跪修正和启动检查。回正模型为 **Speed10 RKNN FP16**，默认由独立的 **Sonic800 035000** 跟踪。四个下跪动作命中起身专项时，切到独立的 **Sonic800 73983**，回正结束交给 **AMP 1124**。原动作由所选播放包跟踪。
+**最终源码交付** · [STOP 交付与集成说明](STOP-FINAL-DELIVERY.md) · Speed10 RKNN FP16 与 1204 专项判别器。配置保留 `stop_decoder=speed15`。
+
+这份源码基于 2026 年 12 月 3 日的真机 STOP 工作区，已同步 12 月 4 日的下跪修正与深蹲起身优化。Approve 19 x2 在起身中段前移质心，沿用原动作起身的足底路径。通用深蹲在骨盆抬升初段前移并约束落地足位，已经进入移步的起点沿用足底时序。回正模型为 **Speed10 RKNN FP16**，默认由独立的 **Sonic800 035000** 跟踪。下跪起身使用独立的 **Sonic800 73983**，通用深蹲起身使用 **Sonic800 035000**，回正结束交给 **AMP 1124**。原动作由所选播放包跟踪。
 
 上游版本为 `l0_v5-stop-workspace-20261127` 的 `67869ea6c9bb2270eaff349d9f744e7b72d47efa`。
 
@@ -9,7 +11,7 @@
 1. 动作播放中按 **LT＋方向键左**，向当前动作提交软停止。规划期间由原动作的 WBC 保持控制。对部分正在快速前倾、踢腿和横向移重的起点，暂时固定未来参考帧，保留此前的动作和观测历史。
 2. Speed10 用动作当前帧及前后各一帧、IMU 姿态和角速度、21 个关节的位置和速度构造回正条件。足底运动学估计支撑、接触和骨盆速度。板端输入省略未经标定的足底载荷。
 3. 一般从 AMP 1124 标准站姿构造终点。单步回收的终点按支撑脚方向和位置对齐，因此允许骨盆水平平移。模型先经 `endpoints.rknn` 编码两端点、输出时序和运动条件，再经 `motion.rknn` 生成下肢回正参考。上身由工作进程按起点状态减速并回到站姿。
-4. 接入回正参考时默认切到 **Sonic800 035000**。Approve 19 x2、Thanks 20、Excuse 7、bow 3 命中起身专项时用 **Sonic800 73983**。两个 actor 都独立于播放包，切换时复用历史并检查关节顺序、增益、默认关节角和动作缩放。控制接口为 50 Hz，actor 接收 399 维观测、240 维参考，输出 21 维关节动作。
+4. 接入回正参考时默认切到 **Sonic800 035000**。下跪起身专项用 **Sonic800 73983**。两个 actor 都独立于播放包，切换时复用历史并检查关节顺序、增益、默认关节角和动作缩放。控制接口为 50 Hz，actor 接收 399 维观测、240 维参考，输出 21 维关节动作。
 5. 规划有效且需要准备阶段时，先走制动或移重段，到抬脚边界后依据实测状态放行。普通增强门控为水平速度 **0.14 m/s**、连续 **3 个有效控制拍**。匹配的 Box 511 专项和需要门控的瑜伽路径用 **0.30 m/s**、**1 拍**。通常等待 **0.32 秒**，符合长移重或机身平稳条件时最多 **0.48 秒**。门控位于回正播放阶段。
 6. STOP 参考播放到末帧、抬脚等待超时、门控观测异常、进入 STOP 后超过 8 秒或姿态超出软停止包络，都会请求 **AMP 1124** 的新鲜零速度命令，并走原有约 **0.35 秒**交接。Decoder 初始化失败、规划失败或超时发生在参考接入前时，由原 WBC 正常播完当前动作再交 AMP。Speed10 的工作进程应答预算为 **180 ms**，控制器规划窗口为 **220 ms**。独立硬件急停和电机保护仍按底层保护工作。
 
@@ -40,9 +42,8 @@
 | `wbc_base_sonic800_73983_20261124/` | Sonic800 73983 原动作 WBC，14 个娱乐和困难全身动作。 |
 | `wbc_base_soft_smresumeppo_20261120/` | Soft SMresumePPO 原动作 WBC，226 个情绪和飞书交付动作。 |
 | `stop_tracker_sonic800_035000/` | 默认独立 STOP 跟踪 actor，包含 RKNN、源 ONNX 和控制配置。 |
-| `stop_tracker_sonic800_73983/` | 四个下跪起身专项使用的独立 STOP actor，包含 RKNN、匹配的源 ONNX 和控制配置。 |
+| `stop_tracker_sonic800_73983/` | 下跪起身使用的独立 STOP actor，包含 RKNN、匹配的源 ONNX 和控制配置。 |
 | `stop_speed15_fp16/` | 保留原目录名的默认 Speed10。含基础和增强 FP16 decoder、归一化、快速收脚时序、制动移重标定、站姿标定和离线样例。 |
-| `stop_decoder_fp16/` | 可显式选择的 v2000 FP16 旧模型和站姿标定。跟踪 actor 仍由共享 STOP 层选择。 |
 | `l0_v5_amp_1124/` | 回正完成后的 AMP 1124 actor、关节与手柄配置。 |
 
 [STOP 控制与交接](src/l0_ros2_deploy_v2/legged_deploy/src/rl_controller_wbc_soft_stop.cpp) · [RKNN 工作进程](src/l0_ros2_deploy_v2/legged_deploy/scripts/stop_speed15_worker.py) · [Speed10 Python 源码](src/l0_ros2_deploy_v2/legged_deploy/scripts/speed10/) · [启动配置](deploy_config/wbc-production.example.env)
@@ -60,7 +61,6 @@ python3 deploy_config/check_stop_release.py
 bash src/l0_ros2_deploy_v2/scripts/quick_build.sh
 bash start.sh --dry-run wbc_lora_bundle:=wbc_base_sonic800_73983_20261124
 bash start.sh --dry-run wbc_lora_bundle:=wbc_base_soft_smresumeppo_20261120
-bash start.sh --dry-run stop_decoder:=v2000
 ```
 
 长期选择策略包时，把 `deploy_config/wbc-production.example.env` 复制为 **`deploy_config/wbc-production.env`**，修改新文件里的 `wbc_bundle`，示例文件选用 Soft SMresumePPO。参数优先级为 **命令行 → 生效的 .env → 启动默认值**。默认配置为 Speed10（启动参数名保留为 `speed15`）、Sonic800 73983 与 AMP 1124。确认配置后实机入口为 `bash start.sh`。交付资产的 RKNN 已生成。[按需重转入口](deploy_config/convert_pending_stop_assets.py)

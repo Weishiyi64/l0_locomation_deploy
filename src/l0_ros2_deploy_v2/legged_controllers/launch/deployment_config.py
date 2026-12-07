@@ -97,15 +97,11 @@ def deployment_assets(config):
         config['wbc_mode'] = 'disabled'
         return None, []
     decoder = config.get('stop_decoder', 'speed15')
-    if decoder == 'speed15':
-        check_speed10_assets(robot_root / 'stop_speed15_fp16')
-        source_deploy = workspace() / 'src/l0_ros2_deploy_v2/legged_deploy'
-        checked_asset(source_deploy, 'scripts/stop_speed15_worker.py')
-    elif decoder == 'v2000':
-        checked_asset(robot_root / 'stop_decoder_fp16', 'stop_decoder.rknn')
-        checked_asset(robot_root / 'stop_decoder_fp16', 'stand_reference.json')
-    else:
+    if decoder != 'speed15':
         raise ValueError('Unknown STOP decoder: ' + decoder)
+    check_speed10_assets(robot_root / 'stop_speed15_fp16')
+    source_deploy = workspace() / 'src/l0_ros2_deploy_v2/legged_deploy'
+    checked_asset(source_deploy, 'scripts/stop_speed15_worker.py')
     for tracker in ('stop_tracker_sonic800_035000', 'stop_tracker_sonic800_73983'):
         checked_asset(robot_root / tracker, 'model/actor.rknn')
         checked_asset(robot_root / tracker, 'rl_config.yaml')
