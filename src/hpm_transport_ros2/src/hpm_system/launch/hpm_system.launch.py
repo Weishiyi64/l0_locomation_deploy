@@ -70,7 +70,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("set_realtime_priority",
-                              default_value=str(realtime["set_realtime_priority"]).lower(),
+                              default_value="true",
                               choices=["true", "false"],
                               description="Apply realtime scheduling before starting hpm_system_node; "
                                           "requires sufficient rtprio or CAP_SYS_NICE"),
@@ -82,7 +82,7 @@ def generate_launch_description():
         DeclareLaunchArgument("board_ip", default_value="192.168.1.10"),
         DeclareLaunchArgument("port", default_value="5001"),
         DeclareLaunchArgument("reconnect_ms", default_value="1000"),
-        DeclareLaunchArgument("launch_display", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("launch_display", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("display_port", default_value="5002"),
         
         DeclareLaunchArgument("motor_log_enabled", default_value="false"),
@@ -92,7 +92,7 @@ def generate_launch_description():
         DeclareLaunchArgument("motor_log_total_mib", default_value="512"),
         DeclareLaunchArgument("launch_motor", default_value="true"),
         DeclareLaunchArgument(
-            "ls_firmware_version", default_value="old", choices=["old", "new"],
+            "ls_firmware_version", default_value="new", choices=["old", "new"],
             description="LS type 1 feedback firmware format",
         ),
         DeclareLaunchArgument("motor_id_calibration_mode", default_value="false"),

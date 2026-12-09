@@ -82,7 +82,7 @@ class BoardStopDecoder:
             for name in ('endpoints','motion'):
                 api=RKNNLite()
                 self.engines.append(api)
-                if api.load_rknn(str(folder/(name+'.rknn'))) or api.init_runtime(core_mask=RKNNLite.NPU_CORE_2):
+                if api.load_rknn(str(folder/(name+'.rknn'))) or api.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True):
                     raise RuntimeError(f'Failed to initialize {name} on RK3588')
         except BaseException:
             self.close()

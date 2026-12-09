@@ -77,7 +77,11 @@ StopSpeed15::StopSpeed15(const std::string& folder, const std::vector<std::strin
     if (!code) code = posix_spawn_file_actions_adddup2(&actions,sockets[1],STDOUT_FILENO);
     const char* python = std::getenv("L0_STOP_SPEED15_PYTHON");
     if (!python || !*python) python = "/usr/bin/python3";
+#ifdef LEGGED_QA_STOP_WORKER
+    const std::string script = LEGGED_QA_STOP_WORKER;
+#else
     const std::string script = std::string(CMAKE_CURRENT_SOURCE_DIR) + "/scripts/stop_speed15_worker.py";
+#endif
     char* argv[]{const_cast<char*>(python),const_cast<char*>("-B"),
                  const_cast<char*>(script.c_str()),const_cast<char*>(folder.c_str()),
                  nullptr};

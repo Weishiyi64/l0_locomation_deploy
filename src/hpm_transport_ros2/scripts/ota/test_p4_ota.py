@@ -14,7 +14,7 @@ import types
 import zlib
 from pathlib import Path
 from unittest.mock import patch
-import p4_ota as p4
+import ota_send as p4
 import hpm_serial_ota as hpm
 
 def image():
@@ -50,7 +50,8 @@ class Device:
         prefix = struct.pack("<HHII", status, self.state, self.offset, 0)
         info = struct.pack("<IHHIIIB3x32s32s", p4.BOARD_ID, p4.CHIP_ID,
                            self.faults.get("revision", 103), 0x1a9000, self.running,
-                           self.target, 2, b"test", self.digest if query else bytes(32))
+                           self.target, 2, b"older" if query and self.faults.get("rollback") else b"test",
+                           self.digest if query and not self.faults.get("wrong_digest") else bytes(32))
         return prefix + info
 
     def serve(self):
@@ -86,6 +87,10 @@ class Device:
                             attempt = len(self.begin_frames)
                             length, _, board, abi, digest, image_type = struct.unpack("<IIII32sB3x", body)
                             assert board == p4.BOARD_ID and not abi and not image_type
+                            if self.faults.get("busy") and not getattr(self, "released", False):
+                                self.state = 2
+                                peer.sendall(p4.encode(p4.NACK, session, sequence, self.info(10)))
+                                continue
                             if self.faults.get("silent_begin") or (self.faults.get("reboot_before_begin") and attempt == 1):
                                 continue
                             if self.faults.get("reboot_before_begin") and attempt == 2:
@@ -99,7 +104,7 @@ class Device:
                                 if self.faults.get("drop_begin_ack"):
                                     break
                         elif kind == p4.DATA:
-                            if self.faults.get("disconnect_during_data"):
+                            if self.faults.get("disconnect_during_data") or (self.offset and self.faults.pop("before_write", False)):
                                 break
                             offset = struct.unpack_from("<I", body)[0]
                             begin_session, begin_sequence, _ = self.begin_frames[-1]
@@ -113,6 +118,8 @@ class Device:
                                 self.offset += len(body) - 4
                                 self.last = current
                                 self.writes += 1
+                            if self.writes == 2 and self.faults.pop("after_write", False):
+                                break
                             if self.faults.get("drop_ack") and self.writes == 1 and not self.duplicates:
                                 continue
                         elif kind == p4.END:
@@ -131,9 +138,21 @@ class Device:
                                 self.running, self.digest = self.target, self.expected_digest
                             if self.faults.get("lost_commit"):
                                 break
-                        if (kind == p4.QUERY and self.state == 5 and
-                                self.commands.count(p4.QUERY) <= self.faults.get("drop_boot_query", 0)):
-                            continue
+                        if kind == p4.QUERY:
+                            if self.faults.get("busy") and body == bytes(4):
+                                if self.commands.count(p4.QUERY) >= 2:
+                                    if self.faults["busy"] == "active":
+                                        self.offset += 1024
+                                    else:
+                                        self.state = 6
+                                        self.released = True
+                                peer.sendall(p4.encode(p4.ACK, session, sequence, self.info()))
+                                continue
+                            assert struct.unpack("<I",body)[0] == len(image())
+                            if self.commands.count(p4.QUERY) <= self.faults.get("drop_boot_query", 0):
+                                continue
+                            if not self.faults.get("stuck_committing"):
+                                self.state, self.offset = 0, 0
                         raw = p4.encode(p4.NACK if status else p4.ACK, session, sequence,
                                         self.info(status, kind == p4.QUERY))
                         if self.faults.get("corrupt_reply") and kind == p4.HELLO:
@@ -154,7 +173,7 @@ class Device:
             retries=2, boot_timeout=boot_timeout)
         try:
             try:
-                assert p4.upgrade(args, image()) == 0
+                assert p4.upgrade_p4(args, image()) == 0
                 assert expected is None
             except (OSError, RuntimeError, ValueError) as exc:
                 assert expected and expected in str(exc), str(exc)
@@ -174,9 +193,11 @@ def hpm_package(device=0x5151):
 
 def check_serial_sender(drop_final_ack=False):
     package = hpm_package()
+    received = bytearray()
     class Port:
         def __init__(self, *args, **kwargs):
-            self.pending, self.received = bytearray(), bytearray()
+            self.name = args[0]
+            self.pending, self.received = bytearray(), received
             self.last = None
             self.dropped = False
         def __enter__(self): return self
@@ -187,6 +208,11 @@ def check_serial_sender(drop_final_ack=False):
             result = bytes(self.pending[:size]); del self.pending[:size]
             return result
         def write(self, raw):
+            if raw == b"HPMVER1\n":
+                assert bytes(self.received) == package
+                self.pending += (b"HPM_BOOT1 running=0x84000 boot=2 version=1.1.0-dev.2 "
+                                 b"package_version=1 sha256=" + hashlib.sha256(package).hexdigest().encode() + b"\n")
+                return len(raw)
             if raw == hpm.MAGIC:
                 self.pending += b"\x00old telemetryOTA_READY\n"
                 return len(raw)
@@ -244,7 +270,7 @@ def check_query_timeout():
     try:
         with contextlib.redirect_stdout(output):
             try:
-                p4.query(args)
+                p4.query_p4(args)
             except TimeoutError as exc:
                 assert "未收到匹配的 P4 应答" in str(exc)
             else:
@@ -306,12 +332,21 @@ def check_begin_recovery():
 
 
 if __name__ == "__main__":
+    for fault in ("before_write", "after_write"):
+        d = Device(**{fault: True}, lost_commit=True)
+        d.run()
+        assert bytes(d.written) == image() and d.writes == 2 and d.begin_applied == 1
+        assert d.commands.count(p4.COMMIT) == 1 and d.duplicates == (fault == "after_write")
+    Device(busy="expired").run()
+    d = Device(busy="active")
+    d.run("已有发送端在工作")
+    assert p4.ABORT not in d.commands and not d.writes and not d.begin_applied
     check_begin_recovery()
     check_boot_wait_and_progress()
     check_query_timeout()
-    assert p4.validate_image(image())["version"] == "test"
+    assert p4.validate_p4_image(image())["version"] == "test"
     broken = bytearray(image()); broken[400] ^= 1
-    try: p4.validate_image(broken)
+    try: p4.validate_p4_image(broken)
     except ValueError: pass
     else: raise AssertionError("accepted corrupt ESP image")
     device = Device(drop_ack=True, corrupt_reply=True, lost_commit=True)
@@ -323,7 +358,12 @@ if __name__ == "__main__":
     device = Device(revision=301)
     device.run("不兼容")
     assert p4.BEGIN not in device.commands
-    Device(rollback=True).run("未确认")
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        Device(rollback=True).run("SHA-256")
+    assert "BOOT_CONFIRMED" not in log.getvalue()
+    Device(wrong_digest=True).run("SHA-256")
+    Device(stuck_committing=True).run("超时")
     check_serial_sender()
     check_serial_sender(drop_final_ack=True)
     print("P4 socket and HPM serial fault checks passed")

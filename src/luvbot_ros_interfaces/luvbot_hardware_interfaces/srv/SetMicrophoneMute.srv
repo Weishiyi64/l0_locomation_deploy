@@ -1,0 +1,18 @@
+# true: stop host microphone capture and keyword wake; false: resume capture.
+bool mute
+---
+uint8 RESULT_OK=0
+uint8 RESULT_INVALID_REQUEST=1
+uint8 RESULT_UNSUPPORTED=2
+uint8 RESULT_NOT_READY=3
+uint8 RESULT_CAPTURE_ERROR=4
+# Resume failed; final capture state is unconfirmed.
+uint8 RESULT_RESUME_ERROR=5
+# Resume failed, but capture is confirmed stopped and the input gate is muted.
+uint8 RESULT_RESUME_ERROR_MUTED=6
+
+uint8 result
+# Effective software gate. RESULT_OK confirms the requested state;
+# RESULT_RESUME_ERROR_MUTED confirms muted=true. Other errors do not confirm capture state.
+bool muted
+string message

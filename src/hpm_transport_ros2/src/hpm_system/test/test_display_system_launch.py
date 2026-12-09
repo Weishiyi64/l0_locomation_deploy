@@ -62,7 +62,7 @@ def run(node, mode):
         "ros2", "launch", "hpm_system", "hpm_system.launch.py",
         f"launch_display:={'false' if mode == 'disabled' else 'true'}", "board_ip:=127.0.0.1",
         f"port:={port}", f"display_port:={display_port}",
-        "set_realtime_priority:=false", "reconnect_ms:=1000", "enable_udp:=true", "enable_tactile_uart:=false",
+        "reconnect_ms:=1000", "enable_udp:=true", "enable_tactile_uart:=false",
         "launch_motor:=false", "launch_imu:=true", "launch_tactile:=false",
         "launch_ultrasonic:=false", "launch_battery:=false"], stdout=log,
         stderr=subprocess.STDOUT, env=env)

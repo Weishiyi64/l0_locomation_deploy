@@ -9,7 +9,7 @@
 
 namespace hpmUltrasonic
 {
-constexpr uint16_t kMaxRangeMm = 1800U;
+constexpr uint16_t kMaxRangeMm = 3000U;
 
 // Each HPM frame contains one UART idle-delimited burst. No stream reassembly.
 bool decode_frame(const frameTransport::Frame & frame, double & range_m);

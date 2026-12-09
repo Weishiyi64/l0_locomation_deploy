@@ -177,7 +177,7 @@ def main():
     for name, message in [("connection", String), ("panel", DisplayDeviceState)]:
         subscriptions.append(node.create_subscription(message, f"/display/{name}/state",
                              lambda m, n=name: received[n].append(m), qos))
-    for name in ["bluetooth", "mode", "volume", "mute", "fault", "provision"]:
+    for name in ["bluetooth", "mode", "volume", "fault", "provision"]:
         suffix = "acknowledge" if name == "fault" else "request"
         subscriptions.append(node.create_subscription(DisplayRequest, f"/display/{name}/{suffix}",
                              lambda m, n=name: received[n + "_request"].append(m), 16))
@@ -203,6 +203,8 @@ def main():
 
     try:
         until(lambda: received["connection"] and received["connection"][-1].data == "online")
+        until(lambda: any(kind == 0x10 and body[8:] == b"\x22\x00\x00"
+                          for _, kind, _, body in gateway.records))
         connection_start = len(received["connection"])
         disconnected = time.monotonic()
         gateway.respond_to_hello = False
@@ -218,15 +220,26 @@ def main():
         # Do not publish volatile user events before DDS discovers the readers.
         # Replaying the same event after discovery cannot recover it: dedup must suppress it.
         request_topics = [f"/display/{n}/{'acknowledge' if n == 'fault' else 'request'}"
-                          for n in ["bluetooth", "mode", "volume", "mute", "fault", "provision"]]
+                          for n in ["bluetooth", "mode", "volume", "fault", "provision"]]
         until(lambda: all(node.count_publishers(t) for t in request_topics)
               and node.count_publishers("/display/panel/state"))
         pause(0.3)
         gateway.uplinks()
         gateway.inject_on_hello = True  # Reconnect replays intentionally exercise dedup.
-        until(lambda: all(len(received[n + "_request"]) == 1 for n in ["bluetooth", "mode", "volume", "mute", "fault", "provision"]))
+        until(lambda: all(len(received[n + "_request"]) == 1 for n in ["bluetooth", "mode", "volume", "fault", "provision"]))
         until(lambda: len(received["panel"]) >= 3)
+        assert node.count_publishers("/display/mute/request") == 0
+        assert node.count_subscribers("/robot/mute/state") == 0
         assert received["volume_request"][0].value == 35
+        assert received["mode_request"][0].value == 2
+        mode_requests = [1, 5, 0]
+        for event_id, value in enumerate(mode_requests, 200):
+            raw = encode(0x11, 153, event_id, struct.pack("<IHH", event_id, 2, value))
+            gateway.send(raw + raw)
+        mode_count = 1 + len(mode_requests)
+        until(lambda: len(received["mode_request"]) == mode_count)
+        assert [(m.boot_id, m.sequence, m.event_id, m.value) for m in received["mode_request"][1:]] == [
+            (153, event_id, event_id, value) for event_id, value in enumerate(mode_requests, 200)]
         assert all((m.boot_id, m.revision) == (153, 5) for m in received["panel"])
         assert sorted((m.target, m.status, m.error, m.brightness) for m in received["panel"]) == [
             (0, 2, 42, 0), (1, 1, 0, 50), (2, 2, 23, 0)]
@@ -238,7 +251,6 @@ def main():
             ("bluetooth/state", UInt8(data=3), 0x24),
             ("wifi/state", DisplayWifiState(state=2, signal=3), 0x25),
             ("volume/state", UInt8(data=30), 0x20),
-            ("mute/state", Bool(data=True), 0x21),
             ("volume_lock/state", Bool(data=True), 0x23),
             ("mode/state", UInt8(data=2), 0x22),
             ("dock/state", UInt8(data=1), 4),
@@ -258,33 +270,33 @@ def main():
                       qos_profile_sensor_data if isinstance(value, Illuminance) else 10)
                       for topic, value, _ in cases}
         until(lambda: all(p.get_subscription_count() for p in publishers.values()))
+        before = len(gateway.records)
         for topic, value, _ in cases:
             publishers[topic].publish(value)
         expected_keys = {key for _, _, key in cases}
         until(lambda: expected_keys <= {struct.unpack_from("<H", body, 8)[0]
-                                        for _, kind, _, body in gateway.records if kind == 0x10})
-        until(lambda: sum(kind == 0x10 and body[8:] == b"\x20\x00\x1e"
-                          for _, kind, _, body in gateway.records) == 2)
+                                        for _, kind, _, body in gateway.records[before:] if kind == 0x10})
         expected = {
             0x36: struct.pack("<d", 12.5), 0x37: bytes([3]),
             1: bytes([75, 1, 0, 0]), 0x24: bytes([3]), 0x25: bytes([2, 3]),
-            0x20: bytes([30]), 0x21: bytes([1]), 0x23: bytes([1]), 0x22: bytes([2]), 4: bytes([1]),
+            0x20: bytes([30]), 0x23: bytes([1]), 0x22: bytes([2]), 4: bytes([1]),
             0x30: struct.pack("<IBBHH", 7, 4, 0, 60, 240),
             6: bytes([1]) + struct.pack("<HBBI", 4, 3, 0, 1),
             0x31: struct.pack("<IBBBB", 9, 3, 2, 45, 0),
             8: bytes([1, len("小伴 RUMI".encode())]) + "小伴 RUMI".encode(),
             0x32: b"\x01", 0x33: b"\x01", 0x34: b"\x02", 0x35: b"\x01", 0x11: bytes([3, 4, 32, 80, 160, 64]),
         }
-        for _, kind, _, body in gateway.records:
+        for _, kind, _, body in gateway.records[before:]:
             if kind == 0x10:
                 key = struct.unpack_from("<H", body, 8)[0]
                 if key in expected:
                     assert body[10:] == expected[key], f"incorrect semantic fields: {key:#x}"
 
         inputs = {name for name, _ in node.get_subscriber_names_and_types_by_node("hpm_system", "/")}
-        assert {"/robot/"+topic for topic, _, _ in cases} <= inputs
-        assert not {"/display/indicator/set", "/display/expression/set"} & inputs
-        assert len([t for t in inputs if t.startswith("/robot/") or t.startswith("/display/")]) == len(cases) + 6
+        expected_inputs = ({"/robot/" + topic for topic, _, _ in cases}
+                           | {name.rsplit("/", 1)[0] + "/result" for name in request_topics}
+                           | {"/display/provision/popup", "/display/fault/popup"})
+        assert {t for t in inputs if t.startswith(("/robot/", "/display/"))} == expected_inputs
         outputs = node.get_publisher_names_and_types_by_node("hpm_system", "/")
         assert all(not name.endswith("/feedback") for name, _ in outputs)
         assert {name for name, types in outputs if "luvbot_hardware_interfaces/msg/DisplayDeviceState" in types} == {
@@ -296,7 +308,15 @@ def main():
         publishers["ambient_light/illuminance"].publish(Illuminance(illuminance=-1.0))
         publishers["operation/state"].publish(UInt8(data=5))
         pause(0.35)
-        assert len(gateway.records) == before, "unchanged/invalid value reached UART"
+        # Repeating a valid volume command deliberately overrides a local panel edit.
+        assert [(kind, body[8:]) for _, kind, _, body in gateway.records[before:]] == [(0x10, b"\x20\x00\x1e")]
+        assert (104, (0, 4, 0, 0)) in gateway.up_acks  # retired mute request
+
+        before = len(gateway.records)
+        publishers["mode/state"].publish(UInt8(data=2))
+        until(lambda: any(kind == 0x10 and body[8:] == b"\x22\x00\x02"
+                          for _, kind, _, body in gateway.records[before:]))
+
         publishers["battery/state"].publish(DisplayBatteryState(percent=48, charge=3, flags=4))
         until(lambda: any(kind == 0x10 and body[8:] == struct.pack("<HBBH", 1, 48, 3, 4)
                           for _, kind, _, body in gateway.records))
@@ -358,7 +378,8 @@ def main():
         publishers["volume/state"].publish(UInt8(data=56))
         until(lambda: any("P4 ACK missing: function=volume " in line and "ACK retry limit reached" in line
                           for line in terminal_log().splitlines()), timeout=12)
-        assert all(len(received[n + "_request"]) == 1 for n in ["bluetooth", "mode", "volume", "mute", "fault", "provision"]), "upstream request replayed across reconnect"
+        assert len(received["mode_request"]) == mode_count
+        assert all(len(received[n + "_request"]) == 1 for n in ["bluetooth", "volume", "fault", "provision"]), "upstream request replayed across reconnect"
     finally:
         process.send_signal(signal.SIGINT)
         try:
@@ -382,7 +403,7 @@ def main():
             assert text.count("display link offline: ACK retry limit reached") == 1, text
             assert not any(f"display connection: {state}" in text
                            for state in ("offline", "connecting", "gateway_ready")), text
-    print(f"PASS: {len(cases)} robot inputs, 6 request topics, 3 device topics, ACK logs, retries/dedup, results and maintenance/reconnect")
+    print(f"PASS: {len(cases)} robot inputs, 5 request topics, 3 device topics, ACK logs, retries/dedup, results and maintenance/reconnect")
 
 
 if __name__ == "__main__":

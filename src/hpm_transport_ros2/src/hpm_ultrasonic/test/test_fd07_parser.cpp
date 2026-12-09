@@ -23,11 +23,11 @@ frameTransport::Frame sample(uint16_t mm)
 TEST(Fd07Parser, ExampleAndBoundaries)
 {
   double range = -1.0;
-  for (const auto mm : {30U, 1000U, 1800U}) {
+  for (const auto mm : {30U, 1000U, 1843U, 3000U}) {
     EXPECT_TRUE(hpmUltrasonic::decode_frame(sample(mm), range));
     EXPECT_DOUBLE_EQ(range, mm / 1000.0);
   }
-  for (const auto mm : {0U, 29U, 1801U, 65535U}) {
+  for (const auto mm : {0U, 29U, 3001U, 65535U}) {
     range = -1.0;
     EXPECT_FALSE(hpmUltrasonic::decode_frame(sample(mm), range));
     EXPECT_DOUBLE_EQ(range, -1.0);

@@ -15,11 +15,18 @@ enum { DISPLAY_BATTERY=1, DISPLAY_DOCK=4, DISPLAY_FAULT=6, DISPLAY_IDENTITY=8,
        DISPLAY_MUTE, DISPLAY_MODE, DISPLAY_VOLUME_LOCK, DISPLAY_BLUETOOTH, DISPLAY_WIFI,
        DISPLAY_PROVISION=0x30, DISPLAY_UPGRADE, DISPLAY_HOMING, DISPLAY_NIGHT,
        DISPLAY_INTERACTION, DISPLAY_TASK_SUCCESS, DISPLAY_AMBIENT_LIGHT, DISPLAY_OPERATION,
+       DISPLAY_PROVISION_POPUP=0x38, DISPLAY_FAULT_POPUP=0x39,
        DISPLAY_PANEL=0x8000, DISPLAY_BACKLIGHT, DISPLAY_TOUCH };
+enum { POP_NONE, POP_GUIDE, POP_PAIRING, POP_CLOSE_BT, POP_PAIR_TIMEOUT, POP_PAIR_FAILED,
+       POP_BT_FAULT, POP_WIFI_TIMEOUT, POP_WIFI_FAILED, POP_RECONNECT };
+enum { FAULT_POP_NONE, FAULT_POP_SERVICE, FAULT_POP_OBSTRUCTED, FAULT_POP_STUCK,
+       FAULT_POP_MORE, FAULT_POP_REMAP, FAULT_POP_LOW_BATTERY, FAULT_POP_HOT };
 /* 0x8003 is reserved for retired indicator telemetry. */
 enum { DISPLAY_BT_REQUEST=1, DISPLAY_MODE_REQUEST, DISPLAY_VOLUME_REQUEST,
        DISPLAY_MUTE_REQUEST, DISPLAY_FAULT_ACK, DISPLAY_PROVISION_REQUEST };
 enum { DISPLAY_OFFLINE, DISPLAY_ONLINE, DISPLAY_WAITING_FOR_CHARGE, DISPLAY_RETURNING_TO_DOCK, DISPLAY_ON_CHARGER };
+enum { DISPLAY_MODE_NONE, DISPLAY_MODE_PRIVACY, DISPLAY_MODE_QUIET, DISPLAY_MODE_STANDBY,
+       DISPLAY_MODE_OUTDOOR, DISPLAY_MODE_CHANGE };
 #define DISPLAY_MAX_VALUE 257U
 #define DISPLAY_MAX_FAULTS 32U
 static inline uint16_t display_u16(const uint8_t *p)
@@ -76,11 +83,13 @@ static inline unsigned display_validate(uint16_t key, const uint8_t *v, size_t n
         double lux=display_lux(v);
         return isfinite(lux) && lux>=0 ? DISPLAY_OK:DISPLAY_INVALID;
     }
-    case DISPLAY_MUTE: case DISPLAY_VOLUME_LOCK: case DISPLAY_HOMING: case DISPLAY_NIGHT:
+    case DISPLAY_VOLUME_LOCK: case DISPLAY_HOMING: case DISPLAY_NIGHT:
         return n==1 && v[0]<=1 ? DISPLAY_OK:DISPLAY_INVALID;
-    case DISPLAY_MODE: return n==1 && v[0]<=5 ? DISPLAY_OK:DISPLAY_INVALID;
+    case DISPLAY_MODE: return n==1 && v[0]<=DISPLAY_MODE_CHANGE ? DISPLAY_OK:DISPLAY_INVALID;
     case DISPLAY_BLUETOOTH: return n==1 && v[0]<=4 ? DISPLAY_OK:DISPLAY_INVALID;
     case DISPLAY_WIFI: return n==2 && v[0]<=3 && v[1]>=1 && v[1]<=4 ? DISPLAY_OK:DISPLAY_INVALID;
+    case DISPLAY_FAULT_POPUP: return n==1 && v[0]<=FAULT_POP_HOT ? DISPLAY_OK:DISPLAY_INVALID;
+    case DISPLAY_PROVISION_POPUP: return n==1 && v[0]<=POP_RECONNECT ? DISPLAY_OK:DISPLAY_INVALID;
     case DISPLAY_PROVISION:
         return n==10 && v[4]<=8 && v[5]<=4 ? DISPLAY_OK:DISPLAY_INVALID;
     case DISPLAY_FAULT:
@@ -109,7 +118,7 @@ static inline bool display_event_valid(uint16_t action, uint16_t value)
 {
     switch (action) {
     case DISPLAY_BT_REQUEST: case DISPLAY_MUTE_REQUEST: return value<=1;
-    case DISPLAY_MODE_REQUEST: return value<=5;
+    case DISPLAY_MODE_REQUEST: return value<=DISPLAY_MODE_CHANGE;
     case DISPLAY_VOLUME_REQUEST: return value<=100;
     case DISPLAY_FAULT_ACK: return value!=0;
     case DISPLAY_PROVISION_REQUEST: return value==0;
@@ -127,6 +136,8 @@ static inline const char *display_function(uint16_t key)
     case DISPLAY_HOMING:return "homing"; case DISPLAY_NIGHT:return "night"; case DISPLAY_VOLUME:return "volume";
     case DISPLAY_MUTE:return "mute"; case DISPLAY_MODE:return "mode";
     case DISPLAY_VOLUME_LOCK:return "volume_lock"; case DISPLAY_BLUETOOTH:return "bluetooth";
+    case DISPLAY_FAULT_POPUP:return "fault_popup";
+    case DISPLAY_PROVISION_POPUP:return "provision_popup";
     case DISPLAY_WIFI:return "wifi"; case DISPLAY_PANEL:return "panel";
     case DISPLAY_BACKLIGHT:return "backlight"; case DISPLAY_TOUCH:return "touch";
     default:return "unknown";

@@ -4,6 +4,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -21,6 +23,15 @@ std::string lowercase(std::string value) {
 
 void checkRknn(int ret, const std::string& operation) {
   if (ret != RKNN_SUCC) throw std::runtime_error(operation + " failed, ret=" + std::to_string(ret));
+}
+
+bool traceRknnEnabled() {
+  const char* enabled = std::getenv("L0_STOP_REPRO_TRACE");
+  return enabled && std::strcmp(enabled, "1") == 0;
+}
+
+void traceRknn(const char* operation, const std::string& model, int result) {
+  std::fprintf(stderr, "STOP_REPRO rknn %s model=%s ret=%d\n", operation, model.c_str(), result);
 }
 
 double millisecondsSince(const std::chrono::steady_clock::time_point& start) {
@@ -105,8 +116,11 @@ RknnModel::RknnModel(const std::string& model_path, InputMode mode) : input_mode
   // contexts retain the SDK's original cache and inputs_set/outputs_get behavior.
   const std::uint32_t flags = mode == InputMode::ResidentWbc ?
       RKNN_FLAG_DISABLE_FLUSH_INPUT_MEM_CACHE | RKNN_FLAG_DISABLE_FLUSH_OUTPUT_MEM_CACHE : 0;
-  checkRknn(rknn_init(&context_, data.data(), static_cast<std::uint32_t>(data.size()), flags, nullptr),
-            "rknn_init(" + model_path + ")");
+  const bool trace = traceRknnEnabled();
+  if (trace) traceRknn("init_begin", model_path, 0);
+  const int init_ret = rknn_init(&context_, data.data(), static_cast<std::uint32_t>(data.size()), flags, nullptr);
+  if (trace) traceRknn("init_end", model_path, init_ret);
+  checkRknn(init_ret, "rknn_init(" + model_path + ")");
 
   try
   {
@@ -141,6 +155,10 @@ RknnModel::RknnModel(const std::string& model_path, InputMode mode) : input_mode
       outputs_[i].want_float = 1;
     }
     if (mode == InputMode::ResidentWbc) initializeResident();
+    if (trace) {
+      traceRknn("io_ready", model_path, 0);
+      if (mode == InputMode::Copy) trace_first_copy_run_ = model_path;
+    }
   } catch (...)
   {
     releaseResident();
@@ -246,14 +264,22 @@ bool RknnModel::run(const std::vector<const float*>& inputs, const std::vector<s
     rknn_inputs[i].type = RKNN_TENSOR_FLOAT32;
     rknn_inputs[i].fmt = input_attrs_[i].fmt;
   }
+  std::string trace_model;
+  if (!trace_first_copy_run_.empty()) {
+    trace_model.swap(trace_first_copy_run_);
+    traceRknn("first_inputs_begin", trace_model, 0);
+  }
   int ret = rknn_inputs_set(context_, static_cast<std::uint32_t>(rknn_inputs.size()), rknn_inputs.data());
+  if (!trace_model.empty()) traceRknn("first_inputs_end", trace_model, ret);
   if (ret != RKNN_SUCC)
   {
     last_error_ = "rknn_inputs_set failed, ret=" + std::to_string(ret);
     return false;
   }
 
+  if (!trace_model.empty()) traceRknn("first_run_begin", trace_model, 0);
   ret = rknn_run(context_, nullptr);
+  if (!trace_model.empty()) traceRknn("first_run_end", trace_model, ret);
   if (ret != RKNN_SUCC)
   {
     last_error_ = "rknn_run failed, ret=" + std::to_string(ret);
@@ -268,7 +294,9 @@ bool RknnModel::run(const std::vector<const float*>& inputs, const std::vector<s
     outputs_[i].size = 0;
     outputs_[i].is_prealloc = 0;
   }
+  if (!trace_model.empty()) traceRknn("first_outputs_begin", trace_model, 0);
   ret = rknn_outputs_get(context_, static_cast<std::uint32_t>(outputs_.size()), outputs_.data(), nullptr);
+  if (!trace_model.empty()) traceRknn("first_outputs_end", trace_model, ret);
   if (ret != RKNN_SUCC)
   {
     last_error_ = "rknn_outputs_get failed, ret=" + std::to_string(ret);

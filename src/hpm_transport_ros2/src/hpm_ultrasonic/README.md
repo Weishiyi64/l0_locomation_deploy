@@ -57,8 +57,8 @@ ros2 topic echo /sensor/ultrasonic/range --qos-reliability best_effort
 其他 `launch_imu/launch_motor/launch_tactile/launch_battery` 参数保持原有行为。
 
 发布 `/sensor/ultrasonic/range`，类型 `sensor_msgs/msg/Range`，QoS 为 `SensorDataQoS`。
-仅接受来源元数据正确、长度 3、`(high+low)&0xFF == checksum`、距离 30..1800 mm 的帧。
-`range` 单位为米，`min_range=0.03`，`max_range=1.8`，类型 `ULTRASOUND`。
+仅接受来源元数据正确、长度 3、`(high+low)&0xFF == checksum`、距离 30..3000 mm 的帧。
+`range` 单位为米，`min_range=0.03`，`max_range=3.0`，类型 `ULTRASOUND`。
 `header.stamp` 是 ROS 接收到有效数据的时间，不是精确采样时间；不自动发布 TF。
 无帧头，因此不跨突发拼接残帧，也不在异常突发中滑动搜索校验。
 无回波特殊码在说明书中未定义，超量程或坏校验不发布，不猜测 `0/FFFF` 的含义。

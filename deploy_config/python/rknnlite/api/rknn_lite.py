@@ -112,7 +112,8 @@ class RKNNLite:
                 self.rknn_log.w('Cannot use devices in adb/ntb mode at the same time.')
         return adb_devices, ntb_devices
 
-    def init_runtime(self, target=None, device_id=None, async_mode=False, core_mask=NPU_CORE_AUTO):
+    def init_runtime(self, target=None, device_id=None, async_mode=False, core_mask=NPU_CORE_AUTO,
+                     *, static_shape=False):
         """
         Init run time environment. Needed by called before inference or eval performance.
         :param target: target platform, RK3562/RK3566/Rk3568/RK3588.
@@ -126,6 +127,7 @@ class RKNNLite:
                           RKNNLite.NPU_CORE_2    : core 2 mode
                           RKNNLite.NPU_CORE_0_1  : combine core 0/1 mode
                           RKNNLite.NPU_CORE_0_1_2: combine core 0/1/2 mode, only supported by RK3588
+        :param static_shape: Use the fixed input attributes for a known static export.
         :return: success: 0, failure: -1
         """
         self.rknn_log.d('target set by user is: {}'.format(target))
@@ -185,8 +187,12 @@ class RKNNLite:
         # extend runtime library if needed
         self.rknn_runtime.extend_rt_lib()
 
-        # dynamic shape check
-        self.rknn_runtime.check_dynamic_shape()
+        # Static STOP exports have fixed input attributes from build_graph.
+        # RKNN_QUERY_INPUT_DYNAMIC_RANGE is only valid for dynamic exports.
+        if static_shape:
+            self.rknn_runtime.is_dynamic_shape = False
+        else:
+            self.rknn_runtime.check_dynamic_shape()
 
         return ret
 

@@ -22,14 +22,14 @@
     "stop_tracker_sonic800_035000/model/actor.rknn": "eafaef1982abb1c3ebc0117e732a289d579935c837299210520bf29db6b374ff",
     "stop_tracker_sonic800_035000/rl_config.yaml": "80babada903a515c0167298b328eba9d1b41708e25b6add42a18e4b09e2110a5",
     "stop_tracker_sonic800_035000/model/actor.onnx": "cc320b24856937c7bf8e6f29997a6313ff04152426a3a6531e26977cd933de5a",
-    "stop_speed15_fp16/SHA256SUMS": "28b4c7e09529274297bc4f9c3ddde373dcf2e0f1dc56e63d1a19f405e86d2b71",
+    "stop_speed15_fp16/SHA256SUMS": "9eac83c342aa00291363b6c15627fbed5c5b75ae9bcf28ae8779705fdfa5cbfe",
     "wbc_base_sonic800_73983_20261124/INSTALLATION.json": "6a8749ea8562842f9b18003f14a0dbbf7a242d9c3465040c60e14ee784e928b0",
     "wbc_base_soft_smresumeppo_20261120/INSTALLATION.json": "b62777a289adadcc85434a26601085d0faafb36de8a6384fd999f1f749b42d67",
     "stop_tracker_sonic800_73983/rl_config.yaml": "1960d8e62bed185a7d7390f918156767f9f2a983477d09e405eff91555cc0b59",
     "stop_tracker_sonic800_73983/model/actor.rknn": "b539e3f4a924f55fd4a5b6b8a2a27f50abb6e3cf4e0dad52c0872c5498570d14",
     "stop_tracker_sonic800_73983/model/actor.onnx": "a7a3c02c03989afbae331e7dd723752e19b535ba4286b720ae5822dc978e795c",
     "stop_speed15_fp16/enhanced/scripts/upright_stop/rise_balance.py": "bdbb19e6186cf2343ceb608a60c52354154b6416eddea248983c6047d0f18204",
-    "stop_speed15_fp16/enhanced/scripts/upright_stop/dynamic_stop_rknn.py": "8c5f2f00505ac4c972dc0f9806f22fbf174271bef956f1c880a54eee6736350f"
+    "stop_speed15_fp16/enhanced/scripts/upright_stop/dynamic_stop_rknn.py": "bd1c7585696b60e47833b61dc88225e74101cb3af3e845358bb417f58d653f5b"
   },
   "kneeling_tracking_wbc": "stop_tracker_sonic800_73983",
   "runtime_asset_check": "paths-and-formats",

@@ -15,6 +15,8 @@ def test_realtime():
             action.execute(context)
     prefix = launch["_SchedulingPrefix"]("set_realtime_priority")
     assert prefix.perform(context) == "chrt --fifo 99"
+    context.launch_configurations["set_realtime_priority"] = "true"
+    assert prefix.perform(context) == "chrt --fifo 99"
     context.launch_configurations.update(thread_scheduling_method="SCHED_RR", thread_priority="50")
     assert prefix.perform(context) == "chrt --rr 50"
     for invalid in ("0", "100", "bad"):

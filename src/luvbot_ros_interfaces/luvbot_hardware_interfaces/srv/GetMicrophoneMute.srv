@@ -1,0 +1,9 @@
+# Read the saved microphone preference, not a live hardware measurement.
+# Missing configuration defaults to muted=false with RESULT_OK.
+---
+uint8 RESULT_OK=0
+uint8 RESULT_STATE_FILE_ERROR=7
+uint8 result
+# Saved startup preference. On read error, true is a conservative fallback only.
+bool muted
+string message

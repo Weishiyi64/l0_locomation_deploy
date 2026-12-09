@@ -97,10 +97,14 @@ def run_console(args, actions, durations):
     last_timestamp = 0
     feedback_path = args.run_dir / 'action_feedback.jsonl'
     request_path = args.run_dir / 'action_requests.jsonl'
+    repro_trace = os.environ.get('L0_STOP_REPRO_TRACE') == '1'
 
     def record(path, value):
         with path.open('a') as stream:
             stream.write(json.dumps(value, ensure_ascii=False) + '\n')
+            if repro_trace:
+                stream.flush()
+                os.fdatasync(stream.fileno())
 
     def feedback(message):
         nonlocal terminal
@@ -111,6 +115,8 @@ def run_console(args, actions, durations):
         except (ValueError, TypeError):
             return
         record(feedback_path, {'received_at_ms': time.time_ns() // 1_000_000, 'feedback': value})
+        if repro_trace and pending and (value.get('timestamp_ms'), value.get('action_id')) == pending:
+            print('STOP_REPRO action_feedback ' + json.dumps(value, ensure_ascii=False), flush=True)
         if pending and (value.get('timestamp_ms'), value.get('action_id')) == pending:
             status = value.get('status')
             print(f'反馈：{pending[1]} → {status}', flush=True)
@@ -196,6 +202,8 @@ def run_console(args, actions, durations):
                        COMMAND_TOPIC, 'std_msgs/msg/String', payload]
             print(shlex.join(command), flush=True)
             record(request_path, {'timestamp_ms': timestamp, 'action_id': action, 'command': command, 'status': 'attempted'})
+            if repro_trace:
+                print(f'STOP_REPRO action_request action={action} timestamp_ms={timestamp}', flush=True)
             deadline = time.monotonic() + 3
             with (args.run_dir / 'action_publish.log').open('a') as log:
                 publisher = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,

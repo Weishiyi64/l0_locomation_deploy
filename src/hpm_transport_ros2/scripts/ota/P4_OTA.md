@@ -2,8 +2,8 @@
 
 The sender supports HPM6E80 TCP OTA, HPM5151 direct UART OTA, and ESP32-P4
 application OTA through the HPM UART5 gateway or a direct UART adapter.
-Deploy the entire scripts/ota directory, including ota_send.py,
-hpm_serial_ota.py and p4_ota.py. Only UART modes require pyserial.
+The sender in ota_send.py implements the P4 protocol. Deploy it alongside
+hpm_serial_ota.py for HPM support. Only UART modes require pyserial.
 
 ## Hardware and initial installation
 
@@ -68,8 +68,10 @@ checks its chip ID, App descriptor, segment bounds, checksum, appended SHA
 Signed/encrypted and merged images are outside this release.
 
 P4 --timeout defaults to 2 seconds, --retries to 3, BEGIN/END to 30 seconds,
-and --boot-timeout to 30 seconds. Exit 0 requires BOOT_CONFIRMED with the
-expected running partition, valid boot state and full-file SHA256.
+and --boot-timeout to 30 seconds. After COMMIT the sender queries the
+running image, without repeating COMMIT. BOOT_CONFIRMED requires the expected
+partition, a valid boot, idle OTA state and the image SHA-256. A rollback or
+different running image is not success.
 Exit 3 means COMMIT may have executed but its final result was not proved.
 Query/inspect the device before repeating an update after exit 3.
 
@@ -129,7 +131,12 @@ session. Startup without a BEGIN never erases the spare App.
 
 END checks length, streaming SHA, esp_ota_end and Flash readback SHA.
 Only COMMIT changes the boot partition. A session expires after 60 idle seconds.
-After a pre-commit disconnect, restart at byte zero once that session expires.
+On TCP loss during DATA the same sender process reconnects and repeats only
+the outstanding block with the original session and sequence (up to --retries
+per block). Progress counts acknowledged bytes. A new process cannot resume
+the old session: on P4 BUSY it releases the gateway between read-only polls for
+up to about 65 seconds. It starts from zero after IDLE/FAILED, or stops if
+another sender is advancing. It never sends ABORT against a foreign session.
 Across-reset resume is not implemented.
 
 The gateway exchanges ESPOTA1\n / ESP_READY\n before forwarding frames.

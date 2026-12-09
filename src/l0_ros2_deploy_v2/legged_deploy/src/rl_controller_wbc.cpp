@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <set>
@@ -23,6 +26,10 @@ const std::array<const char*, 6> kReferenceOutputs =
     {{"joint_pos", "joint_vel", "body_pos_w", "body_quat_w", "body_lin_vel_w", "body_ang_vel_w"}};
 const std::array<std::size_t, 6> kReferenceOutputSizes = {{21, 21, 69, 92, 69, 69}};
 
+bool reproTraceEnabled() {
+  const char* enabled = std::getenv("L0_STOP_REPRO_TRACE");
+  return enabled && std::strcmp(enabled, "1") == 0;
+}
 
 bool finiteVector(const std::vector<float>& values) {
   return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); });
@@ -550,6 +557,11 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
 #ifdef USE_RKNN
       save_reference |= commit_action;
 #endif
+      const bool trace_box = commit_action && trace_sequence_ % 25 == 0 &&
+                             current_->motion_id_ == "L0_box_1_A" && reproTraceEnabled();
+      if (trace_box)
+        std::fprintf(stderr, "STOP_REPRO box_reference_begin request=%s frame=%d\n",
+                     posCmd_.source_id.c_str(), reference_index);
       auto command_input = makeCommandInput(orientation, reference_index, !commit_action,
                                             save_reference ? &reference : nullptr);
       const auto sequence = ++trace_sequence_;
@@ -572,6 +584,9 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
         ila_history_.correct(command_input, ila_adapter_->output(0), current_->future_steps_,
                              reference_index, reference_count);
       }
+      if (trace_box)
+        std::fprintf(stderr, "STOP_REPRO box_actor_begin request=%s frame=%d\n",
+                     posCmd_.source_id.c_str(), reference_index);
       bool inferred;
       if (&actor == current_ && lora_assets_) {
         inferred = shared_policy_->runResident(policy_input.data(), policy_input.size(),
@@ -583,6 +598,9 @@ bool RLWbc::inferAndPublish(double elapsed_sec, bool commit_action, std::string&
         actor_sizes_[actor.command_input_index_] = command_input.size();
         inferred = actor.policy_->run(actor_inputs_, actor_sizes_);
       }
+      if (trace_box)
+        std::fprintf(stderr, "STOP_REPRO box_actor_end request=%s frame=%d ok=%d\n",
+                     posCmd_.source_id.c_str(), reference_index, inferred);
       policy_sec_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - policy_started).count();
       if (record) {
         trace = std::make_unique<luvbot_control_interfaces::msg::WbcActorSample>();
@@ -800,6 +818,11 @@ void RLWbc::prepareCallback(const std::shared_ptr<robot_interfaces::srv::Control
   }
   std::string error;
   const auto load_started = std::chrono::steady_clock::now();
+  const bool trace_prepare = reproTraceEnabled();
+  if (trace_prepare)
+    std::fprintf(stderr, "STOP_REPRO prepare_begin action=%s request=%s reference_only=%d cached=%d\n",
+                 request->motion_id.c_str(), request->request_id.c_str(), reference_only,
+                 next->reference_model_ != nullptr);
   try {
     initializeModel(*next);
     if (reference_only) {
@@ -825,6 +848,9 @@ void RLWbc::prepareCallback(const std::shared_ptr<robot_interfaces::srv::Control
     error = exception.what();
   }
   const double load_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - load_started).count();
+  if (trace_prepare)
+    std::fprintf(stderr, "STOP_REPRO prepare_end action=%s request=%s ms=%.2f error=%s\n",
+                 request->motion_id.c_str(), request->request_id.c_str(), load_ms, error.c_str());
   std::lock_guard<std::mutex> lock(mutex_);
   if (next->json_reference_ && std::find(json_cancelled_ids_.begin(), json_cancelled_ids_.end(), request->motion_id) !=
       json_cancelled_ids_.end() && generation == prepare_generation_) preparing_ = false;

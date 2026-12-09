@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 HPMicro; SPDX-License-Identifier: BSD-3-Clause -->
 <package format="3">
   <name>hpm_ultrasonic</name>
-  <version>1.1.0</version>
+  <version>1.2.0</version>
   <description>FD07-3 raw UART frame parser and ROS2 Range publisher library.</description>
   <maintainer email="user@todo.todo">user</maintainer>
   <license>BSD-3-Clause</license>

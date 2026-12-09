@@ -66,6 +66,7 @@ private:
   bool maintenance_=false,connected_=false;
   char failure_reason_[256]{};
   int socket_=-1;
+  int64_t last_battery_ms_ = 0;
   std::map<uint16_t,Cached> states_;
   std::deque<Command> events_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;

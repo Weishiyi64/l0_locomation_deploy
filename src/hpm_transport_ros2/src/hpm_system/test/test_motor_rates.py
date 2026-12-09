@@ -22,7 +22,7 @@ def check(folder):
     node = rclpy.create_node("motor_rates_offline_test")
     pub = node.create_publisher(MotorCommand, "/actuator/motor/command", 10)
     try:
-        with launching(folder, os.environ.copy(), "launch_display:=false",
+        with launching(folder, os.environ.copy(), "set_realtime_priority:=false", "launch_display:=false",
                        "enable_tactile_uart:=false", "motor_log_enabled:=false") as peer:
             until(lambda: pub.get_subscription_count() == 1)
             for indices in ((0, 1, 98), (1,)):

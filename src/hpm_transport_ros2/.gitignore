@@ -1,0 +1,30 @@
+# ROS 2 / colcon generated output
+/build/
+/install/
+/log/
+/logs/
+
+# Calibration logs, captures and deployment backups
+/set_zero_logs/
+/set_zero_capture_*/
+/set_zero_reenable_backup_*/
+/.sync_backups/
+*.log
+*.pcap
+*.pcapng
+
+# Python generated files and test caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+/motor_log/
+
+# VS Code settings
+.vscode/
+.clangd/

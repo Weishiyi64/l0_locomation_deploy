@@ -46,7 +46,6 @@ static uint16_t action_key(uint16_t action)
   case DISPLAY_BT_REQUEST:return DISPLAY_BLUETOOTH;
   case DISPLAY_MODE_REQUEST:return DISPLAY_MODE;
   case DISPLAY_VOLUME_REQUEST:return DISPLAY_VOLUME;
-  case DISPLAY_MUTE_REQUEST:return DISPLAY_MUTE;
   case DISPLAY_FAULT_ACK:return DISPLAY_FAULT;
   case DISPLAY_PROVISION_REQUEST:return DISPLAY_PROVISION;
   default:return 0;
@@ -96,9 +95,10 @@ HpmDisplay::HpmDisplay(rclcpp::Node &node)
   rclcpp::SubscriptionOptions options;
   options.callback_group = callbacks_;
   connection_=node_.create_publisher<std_msgs::msg::String>("/display/connection/state",rclcpp::QoS(1).reliable().transient_local());
-  for(auto action:{DISPLAY_BT_REQUEST,DISPLAY_MODE_REQUEST,DISPLAY_VOLUME_REQUEST,DISPLAY_MUTE_REQUEST,DISPLAY_FAULT_ACK,DISPLAY_PROVISION_REQUEST}) {
+  for(auto action:{DISPLAY_BT_REQUEST,DISPLAY_MODE_REQUEST,DISPLAY_VOLUME_REQUEST,DISPLAY_FAULT_ACK,DISPLAY_PROVISION_REQUEST}) {
     auto name=std::string(display_function(action_key(action)));
-    requests_[action]=node_.create_publisher<msg::DisplayRequest>("/display/"+name+(action==DISPLAY_FAULT_ACK?"/acknowledge":"/request"),rclcpp::QoS(16).reliable());
+    auto topic="/display/"+name+(action==DISPLAY_FAULT_ACK?"/acknowledge":"/request");
+    requests_[action]=node_.create_publisher<msg::DisplayRequest>(topic,rclcpp::QoS(16).reliable());
     subscriptions_.push_back(node_.create_subscription<msg::DisplayResult>("/display/"+name+"/result",rclcpp::QoS(16).reliable(),
       [this,action](msg::DisplayResult::ConstSharedPtr m) {
         try { result(action,*m); }
@@ -109,6 +109,8 @@ HpmDisplay::HpmDisplay(rclcpp::Node &node)
   panel_state_=node_.create_publisher<msg::DisplayDeviceState>("/display/panel/state",
     rclcpp::QoS(5).reliable().transient_local());
   subscribe_topics();
+  // A new robot-side bridge starts with all modes off, even if the P4 stayed powered.
+  submit(DISPLAY_MODE,Bytes{DISPLAY_MODE_NONE},false);
   maintenance_service_=node_.create_service<std_srvs::srv::SetBool>("/display/upgrade/maintenance",
     [this](std_srvs::srv::SetBool::Request::SharedPtr request,std_srvs::srv::SetBool::Response::SharedPtr response) {
       try {
@@ -187,7 +189,7 @@ void HpmDisplay::subscribe_topics()
   input<msg::DisplayWifiState>("/robot/wifi/state",DISPLAY_WIFI,[](const auto &m){ return Bytes{m.state,m.signal}; });
   for(const auto &entry:std::vector<std::pair<uint16_t,std::string>>{{DISPLAY_BLUETOOTH,"bluetooth/state"},{DISPLAY_VOLUME,"volume/state"},{DISPLAY_MODE,"mode/state"},{DISPLAY_DOCK,"dock/state"},{DISPLAY_OPERATION,"operation/state"}})
     input<std_msgs::msg::UInt8>("/robot/"+entry.second,entry.first,[](const auto &m){return Bytes{m.data};});
-  for(const auto &entry:std::vector<std::pair<uint16_t,std::string>>{{DISPLAY_HOMING,"homing/state"},{DISPLAY_NIGHT,"night/state"},{DISPLAY_MUTE,"mute/state"},{DISPLAY_VOLUME_LOCK,"volume_lock/state"}})
+  for(const auto &entry:std::vector<std::pair<uint16_t,std::string>>{{DISPLAY_HOMING,"homing/state"},{DISPLAY_NIGHT,"night/state"},{DISPLAY_VOLUME_LOCK,"volume_lock/state"}})
     input<std_msgs::msg::Bool>("/robot/"+entry.second,entry.first,[](const auto &m){return Bytes{static_cast<uint8_t>(m.data)};});
   input<msg::RobotProvisionState>("/robot/provision/state",DISPLAY_PROVISION,[](const auto &m){ Bytes b; put32(b,m.id); b.push_back(m.phase); b.push_back(m.result); put16(b,m.phase_left_s); put16(b,m.window_left_s); return b; });
   input<msg::DisplayFaultState>("/robot/fault/state",DISPLAY_FAULT,[](const auto &m){
@@ -204,6 +206,10 @@ void HpmDisplay::subscribe_topics()
     if(m.bins.size()>64) throw std::invalid_argument("too many voice bins");
     Bytes b={m.stage,static_cast<uint8_t>(m.bins.size())}; b.insert(b.end(),m.bins.begin(),m.bins.end()); return b;
   });
+  input<std_msgs::msg::UInt8>("/display/fault/popup", DISPLAY_FAULT_POPUP,
+    [](const auto &m){ return Bytes{m.data}; }, true);
+  input<std_msgs::msg::UInt8>("/display/provision/popup", DISPLAY_PROVISION_POPUP,
+    [](const auto &m){ return Bytes{m.data}; }, true);
   input<std_msgs::msg::UInt8>("/robot/interaction/event", DISPLAY_INTERACTION,
     [](const auto &m){ return Bytes{m.data}; }, true);
   input<std_msgs::msg::Empty>("/robot/task/succeeded", DISPLAY_TASK_SUCCESS,
@@ -216,7 +222,15 @@ void HpmDisplay::submit(uint16_t key,Bytes value,bool event)
   if (!running_) return;
   if(!event) {
     auto it=states_.find(key);
-    if(it!=states_.end() && it->second.command.value==value) return;
+    bool unchanged=it!=states_.end() && it->second.command.value==value;
+    if(key==DISPLAY_BATTERY) {
+      if(!connected_ || maintenance_) return;
+      const auto now=milliseconds();
+      if(unchanged && now-last_battery_ms_<1000) return;
+      last_battery_ms_=now;
+    } else if(unchanged && key!=DISPLAY_VOLUME && key!=DISPLAY_MUTE && key!=DISPLAY_MODE) return;
+    // A fresh audio or mode publication can override a local preview even
+    // when the robot publishes the same authoritative value again.
     if (it==states_.end() && states_.size()==32) {
       RCLCPP_ERROR(logger_, "display state cache full");
       return;
@@ -336,6 +350,7 @@ void HpmDisplay::route(int fd,const Frame &f,Pending *pending,bool &complete)
   if(!f.session || !f.sequence) code=DISPLAY_INVALID;
   if(code==DISPLAY_RECEIVED && f.type==DISPLAY_INPUT_EVENT) {
     if(b.size()!=8 || !display_u32(b.data()) || !display_event_valid(display_u16(b.data()+4),display_u16(b.data()+6))) code=DISPLAY_INVALID;
+    else if (!requests_.count(display_u16(b.data()+4))) code=DISPLAY_UNSUPPORTED;
     else {
       msg::DisplayRequest m; m.boot_id=f.session; m.sequence=f.sequence; m.event_id=display_u32(b.data()); m.value=display_u16(b.data()+6);
       auto action=display_u16(b.data()+4); bool duplicate=false;
@@ -345,7 +360,7 @@ void HpmDisplay::route(int fd,const Frame &f,Pending *pending,bool &complete)
         }
         if(!duplicate) { known_requests_.push_back({m.boot_id,m.event_id,action,m.value}); if(known_requests_.size()>64) known_requests_.pop_front(); }
       }
-      if(!duplicate) requests_.at(action)->publish(m);
+      if (!duplicate) requests_.at(action)->publish(m);
     }
   } else if(code==DISPLAY_RECEIVED) {
     if(b.size()<10 || !display_u32(b.data()) || !display_u32(b.data()+4)) code=DISPLAY_INVALID;
@@ -450,6 +465,7 @@ void HpmDisplay::run_link()
           if(complete) {
             if(!online) {
               { std::lock_guard<std::mutex> lock(mutex_); connected_=true;
+                states_.erase(DISPLAY_BATTERY);  // Only a new sample can renew the P4 deadline.
                 for(auto &entry:states_) entry.second.dirty=true;
               }
               online=true; outage_reported=false; connection("online");

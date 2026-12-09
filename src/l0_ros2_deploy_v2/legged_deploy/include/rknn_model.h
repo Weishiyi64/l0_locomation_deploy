@@ -90,6 +90,7 @@ class RknnModel {
   std::vector<std::vector<float>> output_buffers_;
   std::vector<rknn_output> outputs_;
   std::string last_error_;
+  std::string trace_first_copy_run_;
   std::vector<ResidentTensor> resident_inputs_, resident_outputs_;
   int policy_index_{-1}, command_index_{-1}, resident_slot_{-1};
   std::array<bool, 2> staged_{{false, false}};

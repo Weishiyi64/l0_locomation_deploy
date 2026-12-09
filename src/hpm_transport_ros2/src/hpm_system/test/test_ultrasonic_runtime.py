@@ -72,7 +72,7 @@ def main():
             # No valid measurement has arrived, including after startup timeout.
             invalid = [wire(b'\x03\xe8\xec'), wire(b'\x03\xe8'), wire(b'\xeb'),
                        wire(b'\x03\xe8\xeb\x00'), wire(msg_id=0x51), wire(port=5),
-                       wire(b'\x00\x1d\x1d'), wire(b'\x07\x09\x10')]
+                       wire(b'\x00\x1d\x1d'), wire(b'\x0b\xb9\xc4')]
             bad_crc = wire()
             bad_crc[-1] ^= 1
             for frame in invalid + [bad_crc]:
@@ -83,7 +83,8 @@ def main():
 
             for raw, expected in [(b'\x00\x1e\x1e', .03),
                                   (b'\x03\xe8\xeb', 1.),
-                                  (b'\x07\x08\x0f', 1.8)]:
+                                  (b'\x07\x33\x3a', 1.843),
+                                  (b'\x0b\xb8\xc3', 3.0)]:
                 before = len(messages)
                 peer.send_frame(wire(raw))
                 spin(0.2)
@@ -95,7 +96,7 @@ def main():
                 assert msg.header.stamp.sec > 0
                 assert math.isclose(msg.field_of_view, 1.3962634, abs_tol=1e-6)
                 assert math.isclose(msg.min_range, .03, abs_tol=1e-6)
-                assert math.isclose(msg.max_range, 1.8, abs_tol=1e-6)
+                assert math.isclose(msg.max_range, 3.0, abs_tol=1e-6)
             before = len(messages)
             for _ in range(10):
                 peer.send_frame(wire())

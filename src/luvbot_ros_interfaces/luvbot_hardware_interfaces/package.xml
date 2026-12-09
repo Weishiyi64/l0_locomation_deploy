@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>luvbot_hardware_interfaces</name>
-  <version>0.1.0</version>
-  <description>Stable Luvbot controller, arbiter, and actuator interfaces.</description>
-  <maintainer email="188166614@qq.com">luvbot</maintainer>
+  <version>0.3.0</version>
+  <description>Shared Luvbot actuator, peripheral, and device system interfaces.</description>
+  <maintainer email="tianzuoyuan@luvbotics.com">luvbot</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

@@ -58,7 +58,7 @@ def from_rknn(folder, mode, report=None):
     if metadata['features']!=DIM:
         raise ValueError('Incompatible Speed10 selector observations')
     engine=RKNNLite()
-    if engine.load_rknn(str(root/'selector.rknn')) or engine.init_runtime(core_mask=RKNNLite.NPU_CORE_2):
+    if engine.load_rknn(str(root/'selector.rknn')) or engine.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True):
         engine.release()
         raise RuntimeError('Could not initialize Speed10 repair selector')
 

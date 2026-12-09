@@ -35,7 +35,7 @@ ros2 topic pub --once /robot/battery/state luvbot_hardware_interfaces/msg/Displa
 ros2 topic pub --once /robot/bluetooth/state std_msgs/msg/UInt8 '{data: 3}'
 ros2 topic pub --once /robot/wifi/state luvbot_hardware_interfaces/msg/DisplayWifiState '{state: 2, signal: 3}'
 ros2 topic pub --once /robot/volume/state std_msgs/msg/UInt8 '{data: 30}'
-ros2 topic pub --once /robot/mute/state std_msgs/msg/Bool '{data: true}'
+ros2 topic pub --once /robot/volume/state std_msgs/msg/UInt8 '{data: 0}'
 ros2 topic pub --once /robot/volume_lock/state std_msgs/msg/Bool '{data: true}'
 ros2 topic pub --once /robot/mode/state std_msgs/msg/UInt8 '{data: 2}'
 ros2 topic pub --once /robot/dock/state std_msgs/msg/UInt8 '{data: 1}'
@@ -57,6 +57,85 @@ ros2 topic pub --once /robot/battery/state luvbot_hardware_interfaces/msg/Displa
 持续状态按值去重并在重连时补发。交互与任务成功每次触发，重连后不重放。
 频谱只保留最新待发值。连接断开/维护时拒绝动作事件，状态仍更新缓存。
 
+## 故障弹窗
+
+显示桥在线时，在 3588 发布以下一次性事件。每条新事件重新计时，30 秒未处理自动收起，重连不重播。重度故障的「我知道了」仅收起提示。
+
+```bash
+# 收起当前故障提示
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 0}'
+# 机器人故障，请联系售后
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 1}'
+# 机器人看不见了，请处理
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 2}'
+# 机器人走不了了，请处理
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 3}'
+# 更多故障请至 APP 查看
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 4}'
+# 机器人迷路了，请联系管理员重新建图
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 5}'
+# 电量严重不足
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 6}'
+# 机器人好热，已暂停充电
+ros2 topic pub --once /display/fault/popup std_msgs/msg/UInt8 '{data: 7}'
+```
+
+## 固件升级提示
+
+P4 本机升级自动显示进度。主机升级由下列话题控制。两者共用「机器人升级中，暂不可操作」，任一方正在升级就屏蔽触摸；两者同时升级时显示本机进度。主机进度未知可填 255。发布方应在完成、失败或取消时发送终态。
+
+```bash
+# 主机正在升级，显示 45%
+ros2 topic pub --once /robot/upgrade/state luvbot_hardware_interfaces/msg/RobotUpgradeState '{id: 9, target: 1, phase: 2, progress: 45, result: 0}'
+# 主机升级结束
+ros2 topic pub --once /robot/upgrade/state luvbot_hardware_interfaces/msg/RobotUpgradeState '{id: 9, target: 1, phase: 6, progress: 100, result: 1}'
+```
+
+## Page 1 蓝牙配网弹窗
+在 3588 加载 ROS 2 和工作区环境，启动启用显示功能的 `hpm_system`。`/display/connection/state` 为 `online` 后，以下每条命令都可独立执行。弹窗事件只在当前连接内发送，重新建链不会重播。4～8 为短提示，显示 5 秒后自动淡出。1、2、3、9 显示 30 秒后按“否”或 × 收起。1 超时取消引导并请求关闭蓝牙，3 超时保留蓝牙状态，9 超时关闭重新联网提示。2、4～8 只收起提示，后台配对及配网仍按自身期限处理。Page 2 安静模式提示也在 30 秒后收起。
+```bash
+source /opt/ros/humble/setup.bash
+source /userdata/forlinx/zyc_ws/deploy_ws/install/setup.bash
+
+# 关闭当前配网弹窗
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 0}'
+
+# 手机 APP 配对引导
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 1}'
+
+# 蓝牙连接中，搜索设备
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 2}'
+
+# 关闭蓝牙确认
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 3}'
+
+# 立即显示「配对已超时」
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 4}'
+
+# 蓝牙连接失败，请重试
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 5}'
+
+# 蓝牙异常，请联系售后
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 6}'
+
+# 立即显示「配网已超时」
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 7}'
+
+# 配网失败，请重试
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 8}'
+
+# 请打开手机 APP，重新联网
+ros2 topic pub --once /display/provision/popup std_msgs/msg/UInt8 '{data: 9}'
+```
+
+事件 4、7 立即显示对应超时提示，5 秒后淡出。实际配对、配网仍分别等待 60 秒。所有配网提示均以 Page 1 为背景，从其他页面触发时直接淡变回首页。
+
+Page 1 本地点蓝牙使用交替测试流程。首次开启直接显示配对搜索，5 秒后蓝牙已连接；随后 Wi-Fi 动画持续 5 秒，再显示已联网。确认关闭会结束这一轮模拟。下一次开启仅点亮蓝牙，再次确认关闭后回到首轮。Wi-Fi 图标仅展示状态。主机主动下发配网流程时仍按下述话题处理。
+
+实际配网走 `/robot/provision/state`（`luvbot_hardware_interfaces/msg/RobotProvisionState`），同一轮配网使用相同的 `id`。phase=1 引导，2 等待配对，3 已配对并等待选择网络，4 Wi-Fi 连接中，5 成功，6 失败，7 超时，8 取消。终态 6/7 根据同一 id 最近的阶段区分配对和配网。P4 在同一活动阶段连续等待满 60 秒才显示对应超时提示。阶段进展重新计时，重复状态不续期。主机倒计时或提前上报超时不会让提示提前出现。成功、取消或明确失败会结束该次等待。成功退出配网后，界面显示 Wi-Fi 已连接，并通过 `/display/bluetooth/request` 请求关闭蓝牙。实际射频开关由主机服务执行。
+
+`/robot/bluetooth/state` 值 4 触发开启异常；已联网后 `/robot/wifi/state` 从 2 变为 0 时提示重新联网。引导页下一步上报 `/display/provision/request`，确认关闭上报 `/display/bluetooth/request`。搜索提示可使用 `/robot/identity/state` 名称末尾的四位大写字母或数字；没有有效后缀时显示查找 SN 后四位的提示。
+
 ## P4 上行接口
 
 在 P4 `display.h` 声明，任务上下文调用，参数在函数内复制。
@@ -66,8 +145,7 @@ ros2 topic pub --once /robot/battery/state luvbot_hardware_interfaces/msg/Displa
 | 函数 | ROS2 话题 | 类型 |
 |---|---|---|
 | display_send_volume_request(percent) | /display/volume/request | DisplayRequest |
-| display_send_mute_request(enabled) | /display/mute/request | DisplayRequest |
-| display_send_mode_request(mode) | /display/mode/request | DisplayRequest |
+| display_send_mode_request(mode, enable) | /display/mode/request | DisplayRequest（`value` 为模式编号，0 表示全部关闭） |
 | display_send_bluetooth_request(enabled) | /display/bluetooth/request | DisplayRequest |
 | display_send_fault_acknowledge(id) | /display/fault/acknowledge | DisplayRequest |
 | display_send_provision_request() | /display/provision/request | DisplayRequest |
@@ -140,7 +218,7 @@ Ethernet TCP 载荷与 UART 有效帧逐字节一致，DMA 对齐零在帧外。
 | 0x0032 | homing | bool:u8 | P4 本地仲裁 |
 | 0x0033 | night | bool:u8 | P4 本地仲裁 |
 | 0x0020 | volume | percent:u8 | display_on_volume_set |
-| 0x0021 | mute | bool:u8 | display_on_mute_set |
+| 0x0021 | 旧静音字段（保留，不再从 ROS 下发） | — | — |
 | 0x0022 | mode | mode:u8 | display_on_mode_set |
 | 0x0023 | volume_lock | bool:u8 | display_on_volume_lock_set |
 | 0x0024 | bluetooth | state:u8 | display_on_bluetooth_state |

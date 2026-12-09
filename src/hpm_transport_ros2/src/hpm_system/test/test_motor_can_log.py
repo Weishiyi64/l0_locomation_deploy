@@ -61,7 +61,7 @@ def launching(tmp, env, *args):
     with Board() as peer, (tmp / "launch_output").open("w+") as output:
         proc = subprocess.Popen([
             "ros2", "launch", "hpm_system", "hpm_system.launch.py", "board_ip:=127.0.0.1",
-            f"port:={peer.port}", "set_realtime_priority:=false", "launch_imu:=false", "launch_tactile:=false",
+            f"port:={peer.port}", "launch_imu:=false", "launch_tactile:=false",
             "launch_battery:=false", "launch_ultrasonic:=false", "motor_log_enabled:=true",
             f"motor_config_file:={tmp / 'motors.yaml'}", *args
         ], cwd=tmp, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)

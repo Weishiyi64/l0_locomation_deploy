@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>hpm_system</name>
-  <version>1.1.0</version>
+  <version>1.2.0</version>
   <description>Unified ROS2 node for the HPM board transport and device libraries.</description>
   <maintainer email="user@todo.todo">user</maintainer>
   <license>BSD-3-Clause</license>

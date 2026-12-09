@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import struct
 import sys
 import time
@@ -18,7 +19,7 @@ HEADER_SIZE = 0x1000
 SLOT_SIZE = 0x40000
 DEVICE_ID = 0x5151
 FRAME_DATA = 1
-DEFAULT_PACKAGE = Path(__file__).resolve().parents[5] / "hpm5100/build/ota/pack/update_sign.bin"
+
 
 
 def read_line(port, timeout: float) -> bytes:
@@ -83,21 +84,25 @@ def self_test() -> int:
     return 0
 
 
-def main() -> int:
+def main(argv=None, *, image=None) -> int:
     parser = argparse.ArgumentParser(description="通过应用串口发送 HPM5151 OTA 包")
     parser.add_argument("port", nargs="?", help="例如 /dev/ttyUSB0")
-    parser.add_argument("package", nargs="?", type=Path, default=DEFAULT_PACKAGE)
+    parser.add_argument("package", nargs="?", type=Path)
     parser.add_argument("--baud", type=int, default=921600)
     parser.add_argument("--chunk", type=int, default=1024)
     parser.add_argument("--timeout", type=float, default=5.0, help="每帧等待 ACK 秒数")
     parser.add_argument("--retries", type=int, default=5)
+    parser.add_argument("--boot-timeout", type=float, default=30.0)
+    parser.add_argument("--query", action="store_true", help="读取运行槽位、版本和 SHA-256，可指定升级包核对")
     parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
     if not args.port:
         parser.error("缺少串口设备，例如 /dev/ttyUSB0")
+    if not math.isfinite(args.boot_timeout) or args.boot_timeout <= 0:
+        parser.error("--boot-timeout 必须为有限正数")
     if not 1 <= args.chunk <= 1024 or args.timeout <= 0 or args.retries < 0:
         parser.error("--chunk 取值 1..1024，--timeout 必须大于0，--retries 不可为负")
 
@@ -105,11 +110,32 @@ def main() -> int:
         import serial
     except ImportError as exc:
         raise RuntimeError("串口模式需要 pyserial") from exc
-    package = args.package.read_bytes()
-    _, version = validate_package(package)
+    if args.package is None and not args.query:
+        source_tree = Path(__file__).resolve().parents[5] / "hpm5100"
+        if (source_tree / "app/gpio/VERSION").is_file():
+            from release_artifact import current_package
+            args.package = current_package(source_tree, "hpm5151")
+        else:
+            from ota_send import default_package
+            args.package = default_package("hpm5151")
+    from ota_send import confirm_boot, serial_status, target_slot
+    package = args.package.read_bytes() if image is None and args.package is not None else image
+    if package is not None:
+        validate_package(package)
+
+    def open_port():
+        return serial.Serial(args.port, args.baud, bytesize=8, parity="N", stopbits=1,
+                             timeout=0.1, write_timeout=args.timeout, exclusive=True)
+
+    def probe(deadline):
+        return serial_status(open_port, deadline)
+
+    if args.query:
+        confirm_boot("hpm5151", package, None, args.boot_timeout, probe, query_only=True)
+        return 0
+
     started = time.monotonic()
-    with serial.Serial(args.port, args.baud, bytesize=8, parity="N", stopbits=1,
-                       timeout=0.1, write_timeout=args.timeout, exclusive=True) as port:
+    with open_port() as port:
         port.reset_input_buffer()
         port.write(MAGIC)
         port.flush()
@@ -154,7 +180,15 @@ def main() -> int:
         result = b"OTA_OK\n" if completed else read_line(port, 30.0)
         if result != b"OTA_OK\n":
             raise RuntimeError(f"设备返回失败: {result!r}")
-    print(f"OTA_OK version={version}：设备已接受，启动未确认")
+        print("IMAGE_VERIFIED hpm5151", flush=True)
+        written_slot = None
+        try:
+            receipt = read_line(port, min(0.35, args.boot_timeout))
+        except (OSError, TimeoutError):
+            receipt = b""
+        if receipt.startswith(b"OTA_SLOT:"):
+            written_slot = target_slot(receipt, "hpm5151")
+    confirm_boot("hpm5151", package, written_slot, args.boot_timeout, probe)
     return 0
 
 
@@ -163,4 +197,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except (OSError, RuntimeError, TimeoutError, ValueError) as exc:
         print(f"错误: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(3 if type(exc).__name__ == "BootUnconfirmed" else 1)

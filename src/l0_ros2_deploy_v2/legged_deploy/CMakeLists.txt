@@ -95,9 +95,16 @@ else()
   message(FATAL_ERROR "Unsupported LEGGED_DEPLOY_BACKEND='${LEGGED_DEPLOY_BACKEND}'")
 endif()
 
-# Keep your compile definitions (note: running from install may need extra handling)
-add_compile_definitions(CMAKE_CURRENT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-add_compile_definitions(LEGGED_POLICY_PATH="${CMAKE_CURRENT_SOURCE_DIR}/policy")
+option(LEGGED_DEPLOY_QA_LAYOUT "Use the relocatable STOP QA package layout" OFF)
+if(LEGGED_DEPLOY_QA_LAYOUT)
+  set(_qa_share "install/legged_deploy/share/legged_deploy")
+  add_compile_definitions(CMAKE_CURRENT_SOURCE_DIR="${_qa_share}")
+  add_compile_definitions(LEGGED_POLICY_PATH="${_qa_share}/policy")
+  add_compile_definitions(LEGGED_QA_STOP_WORKER="${_qa_share}/script/stop_speed15_worker.pyc")
+else()
+  add_compile_definitions(CMAKE_CURRENT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_compile_definitions(LEGGED_POLICY_PATH="${CMAKE_CURRENT_SOURCE_DIR}/policy")
+endif()
 
 include_directories(
   include

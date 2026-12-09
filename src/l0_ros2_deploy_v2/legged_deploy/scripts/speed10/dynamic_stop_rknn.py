@@ -146,12 +146,12 @@ class RK3588DynamicStop:
             for name in ('endpoints','motion'):
                 api=RKNNLite()
                 self.cores.append(api)
-                if api.load_rknn(str(folder/f'{name}.rknn')) or api.init_runtime(core_mask=RKNNLite.NPU_CORE_2):
+                if api.load_rknn(str(folder/f'{name}.rknn')) or api.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True):
                     raise RuntimeError(f'Unable to initialize enhanced {name}')
             if (folder/'airborne-timing.rknn').is_file():
                 self.timing=RKNNLite()
                 if (self.timing.load_rknn(str(folder/'airborne-timing.rknn'))
-                        or self.timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2)):
+                        or self.timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True)):
                     raise RuntimeError('Unable to initialize airborne STOP timing')
             if (folder/'wide-timing.rknn').is_file():
                 normalization=json.loads((folder/'wide-timing-normalization.json').read_text())
@@ -159,12 +159,12 @@ class RK3588DynamicStop:
                 self.wide_scale=np.asarray(normalization['scale'],dtype='f4')
                 self.wide_timing=RKNNLite()
                 if (self.wide_timing.load_rknn(str(folder/'wide-timing.rknn'))
-                        or self.wide_timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2)):
+                        or self.wide_timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True)):
                     raise RuntimeError('Unable to initialize wide STOP timing')
             if sonic035000 and (folder/'recovery-timing.rknn').is_file():
                 self.recovery_timing=RKNNLite()
                 if (self.recovery_timing.load_rknn(str(folder/'recovery-timing.rknn'))
-                        or self.recovery_timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2)):
+                        or self.recovery_timing.init_runtime(core_mask=RKNNLite.NPU_CORE_2, static_shape=True)):
                     raise RuntimeError('Unable to initialize STOP recovery timing')
                 for selector in np.eye(2,dtype='f4'):
                     value,=self._call(self.recovery_timing,selector[None])
