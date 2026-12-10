@@ -13,9 +13,9 @@ DATA, HELLO, HELLO_ACK, PING, PONG, CLOSE = 1, 2, 3, 4, 5, 6
 
 
 class UdpPeer:
-    def __init__(self):
+    def __init__(self, port=0):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.bind(("127.0.0.1", port))
         self.sock.settimeout(0.1)
         self.port = self.sock.getsockname()[1]
         self.ready = threading.Event()

@@ -2,7 +2,7 @@
 
 **最终源码交付** · [STOP 交付与集成说明](STOP-FINAL-DELIVERY.md) · Speed10 RKNN FP16 与 1204 专项判别器。配置保留 `stop_decoder=speed15`。
 
-2026 年 12 月 9 日同步自 58 号机的 `/userdata_b/forlinx/stop_workspace`。HPM 源码版本为 `1.2.0-dev.2`。编译后从仓库根目录执行 `bash start_hpm.sh`，脚本会加载当前工作区的 `install/setup.bash` 并启动 `hpm_system.launch.py`。
+2026 年 12 月 9 日同步自 58 号机的 `/userdata_b/forlinx/stop_workspace`。2026 年 12 月 10 日将 HPM 源码同步至 `1.2.0-dev.3`，对应 [hpm_transport_ros2 a108fdd](https://github.com/luvbotics/hpm_transport_ros2/commit/a108fdd8bc5ef4f44b250d1630356031eabe3fa8)。此版本新增 `/actuator/hpm_system/online_state`，并保留 58 号机原有的电机标零参数。编译后从仓库根目录执行 `bash start_hpm.sh`，脚本会加载当前工作区的 `install/setup.bash` 并启动 `hpm_system.launch.py`。
 
 这份源码基于 2026 年 12 月 3 日的真机 STOP 工作区，已同步 12 月 4 日的下跪修正与深蹲起身优化。Approve 19 x2 在起身中段前移质心，沿用原动作起身的足底路径。通用深蹲在骨盆抬升初段前移并约束落地足位，已经进入移步的起点沿用足底时序。回正模型为 **Speed10 RKNN FP16**，默认由独立的 **Sonic800 035000** 跟踪。下跪起身使用独立的 **Sonic800 73983**，通用深蹲起身使用 **Sonic800 035000**，回正结束交给 **AMP 1124**。原动作由所选播放包跟踪。
 

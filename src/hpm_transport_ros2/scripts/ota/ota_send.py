@@ -272,7 +272,7 @@ def encode(kind, session, sequence, payload=b""):
 
 def validate_p4_image(data):
     """Validate an unsigned native application, including checksum/appended SHA."""
-    if not 288 <= len(data) <= 0x1a9000 or data[0] != 0xe9 or not 1 <= data[1] <= 16:
+    if not 288 <= len(data) <= 0xff0000 or data[0] != 0xe9 or not 1 <= data[1] <= 16:
         raise ValueError("需要当前 OTA 槽可容纳的原生 App .bin，不能发送出厂合并镜像")
     if struct.unpack_from("<H", data, 12)[0] != CHIP_ID:
         raise ValueError("镜像目标不是 ESP32-P4")
@@ -678,7 +678,7 @@ def main() -> int:
             return 0
         args.host = args.host or DEFAULT_HOST
         args.port = args.port or 5002
-        args.baud = args.baud or 921600
+        args.baud = args.baud or 1000000
         if args.query:
             return query_p4(args, image)
         return upgrade_p4(args, image)

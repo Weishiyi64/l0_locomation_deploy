@@ -82,7 +82,7 @@ def generate_launch_description():
         DeclareLaunchArgument("board_ip", default_value="192.168.1.10"),
         DeclareLaunchArgument("port", default_value="5001"),
         DeclareLaunchArgument("reconnect_ms", default_value="1000"),
-        DeclareLaunchArgument("launch_display", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("launch_display", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("display_port", default_value="5002"),
         
         DeclareLaunchArgument("motor_log_enabled", default_value="false"),

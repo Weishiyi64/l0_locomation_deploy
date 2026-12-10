@@ -3,4 +3,4 @@
 # Generated from the workspace VERSION file.
 
 APP_PACKAGE_NAME = "set_zero"
-APP_VERSION = "1.2.0-dev.2"
+APP_VERSION = "1.2.0-dev.3"

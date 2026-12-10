@@ -16,6 +16,7 @@
 #include "motor_can_log.hpp"
 #include <ament_index_cpp/get_package_prefix.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,7 @@
 #include <fcntl.h>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <sched.h>
 #include <stdexcept>
 #include <string>
@@ -283,8 +285,25 @@ public:
         imu_->reset();
       }
     });
+    online_state_pub_ = create_publisher<std_msgs::msg::Bool>(
+      "/actuator/hpm_system/online_state", rclcpp::QoS(1).reliable().durability_volatile());
+    online_state_pub_->publish(online_state_);
+    online_state_timer_ = create_wall_timer(std::chrono::seconds(1), [this]() {
+      std::lock_guard<std::mutex> lock(online_state_mutex_);
+      online_state_pub_->publish(online_state_);
+    });
     transport_->set_udp_state_callback(
       [this, board_ip, port, reconnect_ms](frameTransport::UdpLinkState state, int err) {
+        {
+          const bool online = state == frameTransport::UdpLinkState::Ready;
+          std::lock_guard<std::mutex> lock(online_state_mutex_);
+          if (online_state_.data != online) {
+            online_state_.data = online;
+            if (rclcpp::ok(get_node_base_interface()->get_context())) {
+              online_state_pub_->publish(online_state_);
+            }
+          }
+        }
         const char * err_text = (err == 0) ? "no error" : std::strerror(err);
         switch (state) {
           case frameTransport::UdpLinkState::Disabled:
@@ -364,6 +383,10 @@ private:
     }
   }
 
+  std::mutex online_state_mutex_;
+  std_msgs::msg::Bool online_state_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr online_state_pub_;
+  rclcpp::TimerBase::SharedPtr online_state_timer_;
   std::unique_ptr<MotorCanLog> motor_log_;
   std::unique_ptr<frameTransport::HpmFrameTransport> transport_;
   std::unique_ptr<hpmImu::HpmImu> imu_;

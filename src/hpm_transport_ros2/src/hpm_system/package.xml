@@ -18,6 +18,7 @@
   <depend>hpm_battery</depend>
   <depend>hpm_display</depend>
   <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
   <depend>luvbot_hardware_interfaces</depend>
 
   <exec_depend>launch</exec_depend>
@@ -30,7 +31,6 @@
   <test_depend>rcl</test_depend>
   <test_depend>rclpy</test_depend>
   <test_depend>sensor_msgs</test_depend>
-  <test_depend>std_msgs</test_depend>
   <test_depend>std_srvs</test_depend>
   <test_depend>ros2cli</test_depend>
   <test_depend>ros2launch</test_depend>

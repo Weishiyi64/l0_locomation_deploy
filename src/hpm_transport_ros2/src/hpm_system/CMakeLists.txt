@@ -20,6 +20,7 @@ find_package(hpm_tactile REQUIRED)
 find_package(hpm_battery REQUIRED)
 find_package(hpm_display REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(luvbot_hardware_interfaces REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -35,7 +36,7 @@ target_link_libraries(hpm_system_node
   hpm_display::hpm_display
 )
 target_link_libraries(hpm_system_node Threads::Threads)
-ament_target_dependencies(hpm_system_node ament_index_cpp rclcpp luvbot_hardware_interfaces)
+ament_target_dependencies(hpm_system_node ament_index_cpp rclcpp std_msgs luvbot_hardware_interfaces)
 target_compile_features(hpm_system_node PRIVATE cxx_std_17)
 
 install(
@@ -52,7 +53,6 @@ if(BUILD_TESTING)
   find_package(ament_cmake_test REQUIRED)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   find_package(rcl REQUIRED)
-  find_package(std_msgs REQUIRED)
   add_library(display_publish_fault SHARED test/display_publish_fault.cpp)
   ament_target_dependencies(display_publish_fault rcl std_msgs)
   target_link_libraries(display_publish_fault ${CMAKE_DL_LIBS})
@@ -107,6 +107,13 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:hpm_system_node>"
     ENV ROS_DOMAIN_ID=94 ROS_LOCALHOST_ONLY=1
     TIMEOUT 30
+  )
+  ament_add_test(test_online_state_runtime
+    GENERATE_RESULT_FOR_RETURN_CODE_ZERO
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/test_online_state_runtime.py"
+      "$<TARGET_FILE:hpm_system_node>"
+    ENV ROS_DOMAIN_ID=96 ROS_LOCALHOST_ONLY=1
+    TIMEOUT 40
   )
 endif()
 
